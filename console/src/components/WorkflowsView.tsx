@@ -197,7 +197,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
     try {
       const res = await metaRelayApi.syncWorkflowSchedules();
       onToast(
-        `OS schedules synced via ${res.backend} (${res.scheduled.length} active)`,
+        `Schedules synced (${res.scheduled.length} active)`,
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err));
@@ -294,11 +294,10 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
       });
 
       const syncRes = await metaRelayApi.syncWorkflowSchedules();
+      void syncRes;
       syncFormFromDoc(written.workflow);
       await refreshWorkflows(written.workflow.name);
-      onToast(
-        `Saved "${written.workflow.name}" & synced OS schedules (${syncRes.backend})`,
-      );
+      onToast(`Saved "${written.workflow.title}" and synced schedules`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setConflictMsg(err.message);
@@ -336,7 +335,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
       });
       setCreateOpen(false);
       setInspectorTab("definition");
-      onToast(`Created workflow "${res.workflow.name}" (${res.workflow.id})`);
+      onToast(`Created workflow "${res.workflow.title}"`);
       await refreshWorkflows(res.workflow.name);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -385,7 +384,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
         <div>
           <h1>Workflows</h1>
           <p>
-            Configure named Markdown workflows, OS-native cron schedules, and inspect run logs.
+            Configure automated workflows, recurring schedules, and inspect run history.
           </p>
         </div>
         <div className="actions">
@@ -395,10 +394,10 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
             onClick={() => void handleSyncOsSchedules()}
           >
             <Icon name="reconnect" />
-            Sync OS Schedules
+            Sync Schedules
           </button>
           <button type="button" className="button" onClick={() => void handleSeedDefaults()}>
-            Seed Defaults
+            Add Defaults
           </button>
           <button
             type="button"
@@ -430,7 +429,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
           <Icon name="search" />
           <input
             aria-label="Search workflows"
-            placeholder="Search workflows by title, ID, tag, harness…"
+            placeholder="Search workflows by title, tag, or harness…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -473,7 +472,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
             ) : filteredWorkflows.length === 0 ? (
               <p className="empty">
                 {workflows.length === 0
-                  ? "No workflows yet. Click Seed Defaults or New Workflow to get started."
+                  ? "No workflows yet. Click Add Defaults or New Workflow to get started."
                   : "No workflows match your search or filter."}
               </p>
             ) : (
@@ -498,11 +497,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                     >
                       <div className="ws-row-top">
                         <strong>{item.title}</strong>
-                        <span className="badge" style={{ fontFamily: "var(--mono)" }}>
-                          {item.id}
-                        </span>
                       </div>
-                      <span className="ws-row-meta">{item.name}</span>
                       <p className="ws-clamp-2">{item.description}</p>
                     </button>
 
@@ -579,15 +574,10 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                   </span>
                   <div>
                     <h2>Workflow Inspector</h2>
-                    <p>
-                      <code>{selectedWorkflow.path}</code>
-                    </p>
+                    <p>{selectedWorkflow.title}</p>
                   </div>
                 </div>
                 <div className="actions">
-                  <span className="badge ws-badge-blue" style={{ fontFamily: "var(--mono)" }}>
-                    {selectedWorkflow.id}
-                  </span>
                   <button
                     type="button"
                     className="button danger"
@@ -667,7 +657,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                     </label>
 
                     <label className="field">
-                      Markdown prompt
+                      Prompt
                       <textarea
                         className="ws-textarea"
                         rows={8}
@@ -684,11 +674,11 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                           checked={schedEnabled}
                           onChange={(e) => setSchedEnabled(e.target.checked)}
                         />
-                        <span>Enable recurring OS cron run</span>
+                        <span>Enable recurring schedule</span>
                       </label>
 
                       <label className="field">
-                        Cron expression (5-field)
+                        Schedule (cron)
                         <input
                           style={{ fontFamily: "var(--mono)" }}
                           value={schedCron}
@@ -751,12 +741,12 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                     </fieldset>
 
                     <div className="ws-foot">
-                      <code className="ws-row-meta">
-                        rev {selectedWorkflow.revision} · {selectedWorkflow.name}
-                      </code>
+                      <span className="ws-row-meta">
+                        Updated {formatDate(selectedWorkflow.updatedAt)}
+                      </span>
                       <button type="submit" className="button primary" disabled={saving}>
                         <Icon name="reconnect" />
-                        {saving ? "Saving…" : "Save & Sync OS"}
+                        {saving ? "Saving…" : "Save Changes"}
                       </button>
                     </div>
                   </form>
@@ -783,8 +773,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                         </div>
 
                         <div className="ws-row-meta" style={{ marginTop: 4 }}>
-                          {run.harness} / {run.model || "default model"} ·{" "}
-                          <code>{run.runId}</code>
+                          {run.harness} · {run.model || "default model"}
                         </div>
 
                         {(run.summary || run.error) && (
@@ -830,7 +819,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
             <header className="panel-head">
               <div>
                 <h2>New Workflow</h2>
-                <p>Create a reusable Markdown workflow with an immutable wf_ ID.</p>
+                <p>Create a reusable automated workflow.</p>
               </div>
               <button
                 type="button"
@@ -864,7 +853,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                 </label>
 
                 <label className="field">
-                  Slug name *
+                  Identifier *
                   <input
                     required
                     value={newName}
@@ -894,7 +883,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
               </label>
 
               <label className="field">
-                Markdown prompt
+                Prompt
                 <textarea
                   className="ws-textarea"
                   rows={8}
@@ -932,7 +921,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
             <header className="panel-head">
               <div>
                 <h2>Delete Workflow</h2>
-                <p>Remove {deleteTarget.name} and unsync its schedule.</p>
+                <p>Remove this workflow and disable its schedule.</p>
               </div>
               <button
                 type="button"
@@ -945,7 +934,7 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
             </header>
             <div className="panel-content">
               <p>
-                Delete workflow <strong>{deleteTarget.title}</strong> (<code>{deleteTarget.id}</code>)?
+                Delete workflow <strong>{deleteTarget.title}</strong>? This cannot be undone.
               </p>
             </div>
             <footer className="panel-footer">

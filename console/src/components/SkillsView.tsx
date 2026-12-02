@@ -221,7 +221,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
         <div>
           <h1>Skills</h1>
           <p>
-            Browse reusable instructions, triggers, and companion files served via progressive disclosure.
+            Manage reusable instructions, triggers, and companion files shared across harnesses.
           </p>
         </div>
         <button type="button" className="button primary" onClick={openNewModal}>
@@ -232,7 +232,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
 
       {loadError && (
         <div className="error-summary" style={{ marginTop: 16 }} role="alert">
-          Cannot load skills store ({loadError}).
+          Cannot load skills ({loadError}).
         </div>
       )}
 
@@ -287,7 +287,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
             ) : filteredSkills.length === 0 ? (
               <p className="empty">
                 {skills.length === 0
-                  ? "No skills registered yet under ~/metarelay/skills. Click New Skill to create one."
+                  ? "No skills yet. Click New Skill to create one."
                   : "No skills match your search or tag filter."}
               </p>
             ) : (
@@ -351,10 +351,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
                   </span>
                   <div>
                     <h2>Skill Inspector</h2>
-                    <p>
-                      <code>~/metarelay/skills/{selectedSkill.name}/SKILL.md</code> ·{" "}
-                      {formatDate(selectedSkill.updatedAt)}
-                    </p>
+                    <p>Updated {formatDate(selectedSkill.updatedAt)}</p>
                   </div>
                 </div>
                 <div className="actions">
@@ -415,7 +412,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
                     aria-selected={inspectorTab === "instructions"}
                     onClick={() => setInspectorTab("instructions")}
                   >
-                    Instructions (Level 2)
+                    Instructions
                   </button>
                   <button
                     type="button"
@@ -435,7 +432,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
                   />
                 ) : selectedSkill.files.length === 0 ? (
                   <p className="empty">
-                    This skill has no companion files under references/ or scripts/.
+                    This skill has no attached files.
                   </p>
                 ) : (
                   <div className="stack">
@@ -488,7 +485,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
             <header className="panel-head">
               <div>
                 <h2>{editingSkill ? `Edit ${editingSkill.name}` : "Create Skill"}</h2>
-                <p>Structured skill definition (stored as SKILL.md without raw YAML editing).</p>
+                <p>Define reusable instructions and triggers for your harnesses.</p>
               </div>
               <button
                 type="button"
@@ -511,7 +508,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
               )}
 
               <label className="field">
-                Slug name *
+                Name *
                 <input
                   required
                   disabled={Boolean(editingSkill)}
@@ -527,7 +524,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
                   required
                   value={formDesc}
                   onChange={(e) => setFormDesc(e.target.value)}
-                  placeholder="Concise Level-1 catalog summary of when to use this skill"
+                  placeholder="Short summary of when to use this skill"
                 />
               </label>
 
@@ -552,7 +549,7 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
               </div>
 
               <label className="field">
-                Markdown instructions *
+                Instructions *
                 <textarea
                   required
                   className="ws-textarea"
@@ -604,8 +601,8 @@ export function SkillsView({ onToast }: { onToast: (msg: string) => void }) {
             </header>
             <div className="panel-content">
               <p>
-                Delete skill <strong>{deleteTarget.name}</strong> and its companion files from{" "}
-                <code>~/metarelay/skills/{deleteTarget.name}</code>?
+                Delete skill <strong>{deleteTarget.name}</strong> and its attached files? This
+                cannot be undone.
               </p>
             </div>
             <footer className="panel-footer">

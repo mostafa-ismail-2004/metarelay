@@ -75,7 +75,6 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
   // Create modal
   const [createOpen, setCreateOpen] = useState(false);
   const [newType, setNewType] = useState<LongTermMemoryType>("note");
-  const [newSlug, setNewSlug] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [newSummary, setNewSummary] = useState("");
   const [newTags, setNewTags] = useState("");
@@ -187,7 +186,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
       setBrief((prev) => (prev ? { ...prev, shortTerm: res.document } : prev));
       setNoteText("");
       setNoteTags("");
-      onToast("Logged note to short-term.md");
+      onToast("Note added to scratchpad");
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -204,7 +203,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
       setArchiveOpen(false);
       onToast(
         res.archivedPath
-          ? `Scratchpad archived to ${res.archivedPath}`
+          ? "Scratchpad archived and cleared"
           : "Scratchpad cleared",
       );
     } catch (err) {
@@ -233,7 +232,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
       });
       syncEditorFromDoc(res.document);
       await refreshBrief(res.document.path);
-      onToast(`Saved ${res.document.path}`);
+      onToast(`Saved "${res.document.title}"`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setConflictMsg(err.message);
@@ -249,9 +248,9 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
     if (!deleteTarget) return;
     try {
       await metaRelayApi.deleteMemory(deleteTarget.path, deleteTarget.revision);
-      const removedPath = deleteTarget.path;
+      const removedTitle = deleteTarget.title;
       setDeleteTarget(null);
-      onToast(`Deleted ${removedPath}`);
+      onToast(`Deleted "${removedTitle}"`);
       setSelectedPath(null);
       await refreshBrief();
     } catch (err) {
@@ -262,7 +261,6 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
   function openCreateModal() {
     const defaultTpl = templates.find((t) => t.type === "note");
     setNewType("note");
-    setNewSlug("");
     setNewTitle("");
     setNewSummary("");
     setNewTags("");
@@ -290,7 +288,6 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
     try {
       const res = await metaRelayApi.writeMemory({
         type: newType,
-        slug: newSlug.trim() || undefined,
         title: newTitle.trim(),
         summary: newSummary.trim(),
         tags: parseTagsInput(newTags),
@@ -298,7 +295,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
         updatedBy: "console",
       });
       setCreateOpen(false);
-      onToast(`Created ${res.document.path}`);
+      onToast(`Created "${res.document.title}"`);
       await refreshBrief(res.document.path);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -329,7 +326,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
 
       {loadError && (
         <div className="error-summary" style={{ marginTop: 16 }} role="alert">
-          Cannot load memory store ({loadError}).
+          Cannot load memory ({loadError}).
         </div>
       )}
 
@@ -342,7 +339,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
             </span>
           </div>
           <strong>{String(catalog.length).padStart(2, "0")}</strong>
-          <small>Markdown files under ~/metarelay/memory</small>
+          <small>Saved workspace knowledge</small>
         </div>
         <div className="metric">
           <div className="metric-top">
@@ -354,7 +351,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
           <strong>{String(shortTermEntries.length).padStart(2, "0")}</strong>
           <small>
             {shortTermEntries.length
-              ? "Active notes in short-term.md"
+              ? "Active working notes"
               : "Scratchpad is clean"}
           </small>
         </div>
@@ -366,7 +363,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
             </span>
           </div>
           <strong>{String(profileCount).padStart(2, "0")}</strong>
-          <small>{profileCount ? "USER.md active" : "Profile not created yet"}</small>
+          <small>{profileCount ? "Profile configured" : "Profile not created yet"}</small>
         </div>
       </div>
 
@@ -385,10 +382,6 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
             </div>
           </div>
           <div className="actions">
-            <span className="badge">short-term.md</span>
-            {brief?.shortTerm && (
-              <span className="badge">rev {brief.shortTerm.revision}</span>
-            )}
             <button
               type="button"
               className="button"
@@ -485,7 +478,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
 
           <div>
             {loading ? (
-              <p className="empty">Loading memory files…</p>
+              <p className="empty">Loading memory…</p>
             ) : filteredCatalog.length === 0 ? (
               <p className="empty">
                 {catalog.length === 0
@@ -545,13 +538,10 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
                   </span>
                   <div>
                     <h2>Memory Inspector</h2>
-                    <p>
-                      <code>{selectedDoc.path}</code>
-                    </p>
+                    <p>{selectedDoc.title}</p>
                   </div>
                 </div>
                 <div className="actions">
-                  <span className="badge">rev {selectedDoc.revision}</span>
                   <span className="badge ws-badge-blue">{selectedDoc.type}</span>
                 </div>
               </header>
@@ -601,7 +591,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
                 </label>
 
                 <div className="ws-row-top">
-                  <strong style={{ fontSize: 13 }}>Markdown Body</strong>
+                  <strong style={{ fontSize: 13 }}>Content</strong>
                   <div className="tabs" role="tablist" style={{ width: "auto" }}>
                     <button
                       type="button"
@@ -626,7 +616,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
 
                 {editorMode === "edit" ? (
                   <label className="field">
-                    Markdown source
+                    Body
                     <textarea
                       className="ws-textarea"
                       rows={10}
@@ -681,7 +671,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
             <header className="panel-head">
               <div>
                 <h2>New Memory Document</h2>
-                <p>Structured long-term Markdown stored under ~/metarelay/memory.</p>
+                <p>Add a durable memory entry shared across your harnesses.</p>
               </div>
               <button
                 type="button"
@@ -703,34 +693,21 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
                 </div>
               )}
 
-              <div className="field-grid">
-                <label className="field">
-                  Template type
-                  <select
-                    value={newType}
-                    onChange={(e) =>
-                      handleNewTypeChange(e.target.value as LongTermMemoryType)
-                    }
-                  >
-                    {MEMORY_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                {newType !== "profile" && (
-                  <label className="field">
-                    Slug (optional)
-                    <input
-                      value={newSlug}
-                      onChange={(e) => setNewSlug(e.target.value)}
-                      placeholder="auto-generated-from-title"
-                    />
-                  </label>
-                )}
-              </div>
+              <label className="field">
+                Template type
+                <select
+                  value={newType}
+                  onChange={(e) =>
+                    handleNewTypeChange(e.target.value as LongTermMemoryType)
+                  }
+                >
+                  {MEMORY_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               {selectedTemplateDesc && <p className="hint">{selectedTemplateDesc}</p>}
 
@@ -750,7 +727,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
                   required
                   value={newSummary}
                   onChange={(e) => setNewSummary(e.target.value)}
-                  placeholder="Concise summary indexed for search and brief listings"
+                  placeholder="One-line summary"
                 />
               </label>
 
@@ -764,7 +741,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
               </label>
 
               <label className="field">
-                Markdown body
+                Content
                 <textarea
                   className="ws-textarea"
                   rows={8}
@@ -802,7 +779,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
             <header className="panel-head">
               <div>
                 <h2>Archive &amp; Clear Scratchpad</h2>
-                <p>Snapshot short-term.md before resetting it.</p>
+                <p>Save a snapshot of current notes before clearing.</p>
               </div>
               <button
                 type="button"
@@ -815,8 +792,8 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
             </header>
             <div className="panel-content">
               <p>
-                Archive the current <strong>{shortTermEntries.length}</strong> note(s) to{" "}
-                <code>~/metarelay/memory/.archive/</code> and reset <code>short-term.md</code>?
+                Archive the current <strong>{shortTermEntries.length}</strong> note(s) and clear the
+                scratchpad?
               </p>
             </div>
             <footer className="panel-footer">
@@ -851,7 +828,7 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
             <header className="panel-head">
               <div>
                 <h2>Delete Memory</h2>
-                <p>Remove {deleteTarget.path} from long-term memory.</p>
+                <p>Remove this entry from memory.</p>
               </div>
               <button
                 type="button"
@@ -864,8 +841,8 @@ export function MemoryView({ onToast }: { onToast: (msg: string) => void }) {
             </header>
             <div className="panel-content">
               <p>
-                Are you sure you want to delete <strong>{deleteTarget.title}</strong>? This removes{" "}
-                <code>{deleteTarget.path}</code> from disk.
+                Are you sure you want to delete <strong>{deleteTarget.title}</strong>? This cannot
+                be undone.
               </p>
             </div>
             <footer className="panel-footer">

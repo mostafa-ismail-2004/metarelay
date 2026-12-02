@@ -586,8 +586,8 @@ export function App() {
 
               {daemonError && (
                 <div className="error-summary" style={{ marginTop: 16 }} role="alert">
-                  Cannot reach local MetaRelay daemon ({daemonError}). Start it with{" "}
-                  <code>npm run dev</code>.
+                  Cannot reach the MetaRelay daemon ({daemonError}). Make sure MetaRelay is
+                  running.
                 </div>
               )}
 
@@ -780,10 +780,6 @@ export function App() {
           )}
           </div>
 
-          <footer className="main-footer">
-            <span>MetaRelay workspace</span>
-            <span>{health?.serversFile ?? "~/metarelay/mcp/servers.yaml"}</span>
-          </footer>
         </div>
       </main>
 
@@ -1248,7 +1244,7 @@ export function App() {
                             <label className="field">
                               OAuth client ID (optional)
                               <input
-                                placeholder="Auto-discovered via DCR"
+                                placeholder="Auto-discovered if left blank"
                                 value={draft.oauthClientId}
                                 onChange={(e) =>
                                   setDraft({ ...draft, oauthClientId: e.target.value })
@@ -1349,7 +1345,7 @@ export function App() {
                           type="number"
                           min={1}
                           max={64}
-                          placeholder="Unlimited (set 1 for stateful)"
+                          placeholder="Unlimited"
                           value={draft.concurrency}
                           onChange={(e) => setDraft({ ...draft, concurrency: e.target.value })}
                         />
@@ -1401,7 +1397,7 @@ export function App() {
             <header className="panel-head">
               <div>
                 <h2>Delete {deleteTarget.config.name}?</h2>
-                <p>Remove this server from ~/metarelay/mcp/servers.yaml.</p>
+                <p>Remove this server from your MCP proxy.</p>
               </div>
               <button
                 type="button"

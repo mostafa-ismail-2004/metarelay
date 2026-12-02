@@ -71,11 +71,6 @@ function formatCooldownRemaining(cooldownUntil: string | undefined, nowMs: numbe
   return m > 0 ? `${m}m ${String(s).padStart(2, "0")}s` : `${s}s`;
 }
 
-function formatShortId(id: string): string {
-  if (id.length <= 16) return id;
-  return `${id.slice(0, 8)}…${id.slice(-6)}`;
-}
-
 function healthStatusLabel(status: HarnessHealthStatus): string {
   switch (status) {
     case "ready":
@@ -117,6 +112,13 @@ function healthRowClass(status: HarnessHealthStatus): string {
     default:
       return "relay-readiness-row";
   }
+}
+
+function describeLoadError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 404) {
+    return "Session Relay is unavailable on the running daemon. Restart MetaRelay to load the latest version.";
+  }
+  return err instanceof Error ? err.message : String(err);
 }
 
 export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
@@ -175,10 +177,10 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         applyHarnesses(res.harnesses);
         if (notify) {
           const readyCount = res.harnesses.filter((h) => h.status === "ready").length;
-          onToast(`Probed native harnesses (${readyCount}/${res.harnesses.length} ready)`);
+          onToast(`Checked harnesses (${readyCount}/${res.harnesses.length} ready)`);
         }
       } catch (err) {
-        setLoadError(err instanceof Error ? err.message : String(err));
+        setLoadError(describeLoadError(err));
       } finally {
         setProbingHarnesses(false);
       }
@@ -200,10 +202,10 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         });
         setLoadError(null);
         if (notify) {
-          onToast(`Loaded ${res.sessions.length} native session${res.sessions.length === 1 ? "" : "s"}`);
+          onToast(`Loaded ${res.sessions.length} session${res.sessions.length === 1 ? "" : "s"}`);
         }
       } catch (err) {
-        setLoadError(err instanceof Error ? err.message : String(err));
+        setLoadError(describeLoadError(err));
       } finally {
         setLoadingSessions(false);
       }
@@ -233,7 +235,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         setLoadError(null);
       } catch (err) {
         if (!active) return;
-        setLoadError(err instanceof Error ? err.message : String(err));
+        setLoadError(describeLoadError(err));
       } finally {
         if (active) {
           setProbingHarnesses(false);
@@ -303,7 +305,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
       setSavedConfig(res.relay);
       setKeepTurnsInput(String(res.relay.keepRecentTurns));
       setMaxCharsInput(String(res.relay.maxRawChars));
-      onToast("Saved relay preferences to ~/metarelay/config.yml");
+      onToast("Saved relay preferences");
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -400,7 +402,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
   async function handleExtract() {
     if (!selectedSession) return;
     if (extractMode === "compact" && !selectedReadyHarness) {
-      setExtractError("Select a ready native harness before running AI compaction.");
+      setExtractError("Select an available harness before compacting.");
       return;
     }
 
@@ -476,8 +478,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         <div>
           <h1>Session Relay</h1>
           <p>
-            Extract raw verbatim or AI-compacted context from native sessions and pick up in any
-            harness.
+            Transfer raw or AI-compacted context from any session to continue in another harness.
           </p>
         </div>
         <div className="ws-inline">
@@ -488,7 +489,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
             onClick={() => void refreshHarnesses(true)}
           >
             <Icon name="reconnect" />
-            {probingHarnesses ? "Probing Harnesses…" : "Re-check Harnesses"}
+            {probingHarnesses ? "Checking…" : "Re-check Harnesses"}
           </button>
           <button
             type="button"
@@ -497,7 +498,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
             onClick={() => void refreshSessions(true)}
           >
             <Icon name="reconnect" />
-            {loadingSessions ? "Scanning…" : "Refresh Sessions"}
+            {loadingSessions ? "Refreshing…" : "Refresh Sessions"}
           </button>
         </div>
       </div>
@@ -550,7 +551,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
           <small>
             {readyHarnesses.length > 0
               ? readyHarnesses.map((h) => h.label).join(", ")
-              : "None ready (Raw Verbatim always works)"}
+              : "None available"}
           </small>
         </div>
       </div>
@@ -566,7 +567,6 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
               </span>
               <h2>Saved Relay Preferences</h2>
             </div>
-            <span className="relay-path-pill">~/metarelay/config.yml</span>
           </div>
 
           <div className="ws-panel-body relay-prefs-body">
@@ -636,7 +636,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                   <span className="badge ws-badge-amber">Unsaved numeric edits</span>
                 ) : (
                   <span className="hint" style={{ marginTop: 0 }}>
-                    Persisted across restarts &amp; CLI
+                    Saved automatically
                   </span>
                 )}
               </div>
@@ -653,12 +653,12 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
           </div>
         </article>
 
-        {/* Native Compaction Harnesses Readiness Strip */}
+        {/* Compaction Harnesses Readiness Strip */}
         <article className="panel">
           <div className="panel-head">
             <div>
-              <h2>Native Compaction Harnesses</h2>
-              <p>Live auth &amp; quota check on native CLI providers (wrapper harnesses excluded)</p>
+              <h2>Compaction Harnesses</h2>
+              <p>Live auth and quota availability for AI compaction.</p>
             </div>
             <span className="ws-row-meta">Checked {checkedAtLabel}</span>
           </div>
@@ -667,8 +667,8 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
             {harnesses.length === 0 ? (
               <p className="muted">
                 {probingHarnesses
-                  ? "Probing installed native harnesses…"
-                  : "No native compaction harness reports loaded."}
+                  ? "Checking available harnesses…"
+                  : "No compaction harnesses available."}
               </p>
             ) : (
               harnesses.map((h) => {
@@ -688,7 +688,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                           <span>
                             {h.models.length > 0
                               ? `${h.models.length} model${h.models.length === 1 ? "" : "s"} detected`
-                              : "Authenticated & ready (default CLI model)"}
+                              : "Authenticated and ready"}
                           </span>
                         ) : (
                           <span>
@@ -726,10 +726,10 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
 
       {/* Master-Detail Session Catalog + Extractor */}
       <div className="relay-workspace-split">
-        {/* Left — Native Sessions Catalog */}
-        <section className="panel relay-catalog-panel" aria-label="Native Sessions Catalog">
+        {/* Left — Sessions Catalog */}
+        <section className="panel relay-catalog-panel" aria-label="Sessions Catalog">
           <div className="panel-head">
-            <h2>Native Sessions</h2>
+            <h2>Sessions</h2>
             <span className="count">{filteredSessions.length} shown</span>
           </div>
 
@@ -740,8 +740,8 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search title, session ID, cwd…"
-                aria-label="Search native sessions"
+                placeholder="Search sessions by title, ID, or folder…"
+                aria-label="Search sessions"
               />
             </div>
 
@@ -763,10 +763,10 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
 
           <div className="relay-session-list">
             {loadingSessions && sessions.length === 0 ? (
-              <div className="empty">Scanning local native session stores…</div>
+              <div className="empty">Loading sessions…</div>
             ) : filteredSessions.length === 0 ? (
               <div className="empty">
-                <p>No native sessions matched your current filter.</p>
+                <p>No sessions matched your filter.</p>
                 {(query || sourceFilter !== "all") && (
                   <button
                     type="button"
@@ -803,10 +803,11 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
 
                     <strong className="relay-session-title ws-clamp-2">{s.title}</strong>
 
-                    <div className="relay-session-meta">
-                      <span className="relay-session-cwd">{s.cwd ?? s.filePath}</span>
-                      <code className="relay-session-id">{formatShortId(s.sessionId)}</code>
-                    </div>
+                    {s.cwd && (
+                      <div className="relay-session-meta">
+                        <span className="relay-session-cwd">{s.cwd}</span>
+                      </div>
+                    )}
                   </button>
                 );
               })
@@ -818,7 +819,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         <section className="panel relay-extractor-panel" aria-label="Context Extractor">
           {!selectedSession ? (
             <div className="empty" style={{ margin: 24 }}>
-              Select a native session from the catalog to extract its context.
+              Select a session to extract its context.
             </div>
           ) : (
             <>
@@ -855,7 +856,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                   </div>
                   {selectedSession.cwd && (
                     <div className="relay-detail-meta-item">
-                      <span className="relay-detail-meta-label">CWD</span>
+                      <span className="relay-detail-meta-label">FOLDER</span>
                       <code>{selectedSession.cwd}</code>
                     </div>
                   )}
@@ -867,7 +868,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                   <div>
                     <div className="relay-control-title">Extraction Mode</div>
                     <div className="hint" style={{ marginTop: 2 }}>
-                      Choose raw verbatim transcript or explicit native CLI compaction.
+                      Copy the transcript as-is or compact it with AI.
                     </div>
                   </div>
                   <div className="relay-segmented" role="group" aria-label="Session extraction mode">
@@ -899,10 +900,9 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                 {extractMode === "compact" && (
                   <div className="relay-compact-box">
                     <div>
-                      <div className="relay-control-title">Explicit Compaction Harness</div>
+                      <div className="relay-control-title">Compaction Harness</div>
                       <div className="hint" style={{ marginTop: 2 }}>
-                        Select a ready native harness each time. Unavailable, unauthenticated, or
-                        quota-exhausted harnesses are locked with their live reason.
+                        Choose an available harness to compact this session.
                       </div>
                     </div>
 
@@ -962,10 +962,10 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                           onChange={(e) => setCompactionModel(e.target.value)}
                         >
                           {!selectedReadyHarness ? (
-                            <option value="">Select a ready harness first</option>
+                            <option value="">Select a harness first</option>
                           ) : (
                             <>
-                              <option value="">Default (harness CLI)</option>
+                              <option value="">Default</option>
                               {selectedReadyHarness.models.map((m) => (
                                 <option key={m} value={m}>
                                   {m}
@@ -978,9 +978,9 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                       <span className="relay-model-hint">
                         {selectedReadyHarness
                           ? selectedReadyHarness.models.length > 0
-                            ? `${selectedReadyHarness.models.length} detected model(s) from ${selectedReadyHarness.label}`
-                            : `Uses ${selectedReadyHarness.label} CLI default model`
-                          : "Disabled until a ready compaction harness is explicitly chosen"}
+                            ? `${selectedReadyHarness.models.length} model(s) available`
+                            : "Uses default model"
+                          : "Select a harness above first"}
                       </span>
                     </div>
                   </div>
@@ -1026,7 +1026,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
 
                   {extractMode === "compact" && !selectedReadyHarness && (
                     <span className="relay-guard-hint">
-                      Select a ready native harness above to enable compaction
+                      Select a harness above to compact
                     </span>
                   )}
                 </div>
@@ -1073,8 +1073,8 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                     <div className="relay-loading">
                       <span className="ws-row-meta">
                         {extractMode === "compact" && selectedReadyHarness
-                          ? `Running AI compaction via ${selectedReadyHarness.label}…`
-                          : "Reading native transcript turns…"}
+                          ? `Compacting with ${selectedReadyHarness.label}…`
+                          : "Extracting session…"}
                       </span>
                       <div className="relay-skeleton relay-skeleton--title" />
                       <div className="relay-skeleton relay-skeleton--wide" />
