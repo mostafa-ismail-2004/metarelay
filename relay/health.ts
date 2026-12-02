@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 export const NATIVE_COMPACTION_HARNESSES = ["codex", "claude", "agy"] as const;
@@ -139,9 +140,83 @@ function parseAgyModels(output: string): string[] {
     const trimmed = line.trim();
     if (!trimmed || /^fetching /i.test(trimmed)) continue;
     const [id] = trimmed.split(/\s+/);
-    if (id) models.push(id);
+    if (id && id.toLowerCase() !== "default" && !models.includes(id)) {
+      models.push(id);
+    }
   }
   return models;
+}
+
+export async function readCodexCachedModels(homeDir = os.homedir()): Promise<string[]> {
+  try {
+    const raw = await fsp.readFile(path.join(homeDir, ".codex", "models_cache.json"), "utf8");
+    const parsed = JSON.parse(raw) as {
+      models?: Array<{ slug?: unknown; visibility?: unknown }>;
+    };
+    if (!Array.isArray(parsed.models)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const m of parsed.models) {
+      if (typeof m?.slug !== "string") continue;
+      const slug = m.slug.trim();
+      if (!slug || slug.toLowerCase() === "default") continue;
+      if (m.visibility === "hide") continue;
+      if (!seen.has(slug)) {
+        seen.add(slug);
+        out.push(slug);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function readClaudeCachedModels(homeDir = os.homedir()): Promise<string[]> {
+  const fallback = ["sonnet", "opus", "haiku"];
+  const catalogDir = path.join(homeDir, ".claude", "cache", "model-catalog");
+  try {
+    const entries = await fsp.readdir(catalogDir, { withFileTypes: true });
+    const jsonFiles: Array<{ fullPath: string; mtimeMs: number }> = [];
+    for (const ent of entries) {
+      if (!ent.isFile() || !ent.name.endsWith(".json")) continue;
+      const fullPath = path.join(catalogDir, ent.name);
+      const stat = await fsp.stat(fullPath).catch(() => null);
+      if (stat) jsonFiles.push({ fullPath, mtimeMs: stat.mtimeMs });
+    }
+    if (jsonFiles.length === 0) return fallback;
+    jsonFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+    const raw = await fsp.readFile(jsonFiles[0].fullPath, "utf8");
+    const parsed = JSON.parse(raw) as {
+      catalog?: {
+        config?: {
+          models?: Array<{ id?: unknown; section?: unknown }>;
+        };
+      };
+    };
+    const items = parsed?.catalog?.config?.models;
+    if (!Array.isArray(items) || items.length === 0) return fallback;
+
+    const mainIds: string[] = [];
+    const otherIds: string[] = [];
+    const seen = new Set<string>();
+    for (const m of items) {
+      if (typeof m?.id !== "string") continue;
+      const id = m.id.trim();
+      if (!id || id.toLowerCase() === "default" || seen.has(id)) continue;
+      seen.add(id);
+      if (m.section === "main") {
+        mainIds.push(id);
+      } else {
+        otherIds.push(id);
+      }
+    }
+    const merged = [...mainIds, ...otherIds];
+    return merged.length > 0 ? merged : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function parseClaudeAuth(output: string): { loggedIn: boolean; subscription?: string } | null {
@@ -162,15 +237,18 @@ function parseClaudeAuth(output: string): { loggedIn: boolean; subscription?: st
 
 export class HarnessHealthTracker {
   readonly stateFile: string;
+  private readonly homeDir: string;
   private readonly runner: ProbeRunner;
   private readonly now: () => number;
 
   constructor(options: {
     stateFile: string;
+    homeDir?: string;
     runner?: ProbeRunner;
     now?: () => number;
   }) {
     this.stateFile = path.resolve(options.stateFile);
+    this.homeDir = options.homeDir ?? os.homedir();
     this.runner = options.runner ?? defaultProbeRunner;
     this.now = options.now ?? (() => Date.now());
   }
@@ -242,11 +320,12 @@ export class HarnessHealthTracker {
       }
       const combined = `${res.stdout}\n${res.stderr}`.trim();
       if (res.exitCode === 0 && /logged in/i.test(combined)) {
+        const models = await readCodexCachedModels(this.homeDir);
         return {
           id,
           ...meta,
           status: "ready",
-          models: ["default"],
+          models,
           reason: combined,
           checkedAt,
         };
@@ -277,11 +356,12 @@ export class HarnessHealthTracker {
       }
       const auth = parseClaudeAuth(`${res.stdout}\n${res.stderr}`);
       if (res.exitCode === 0 && auth?.loggedIn) {
+        const models = await readClaudeCachedModels(this.homeDir);
         return {
           id,
           ...meta,
           status: "ready",
-          models: ["default", "sonnet", "opus", "haiku"],
+          models,
           reason: auth.subscription
             ? `Logged in (${auth.subscription})`
             : "Authenticated",

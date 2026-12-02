@@ -659,3 +659,61 @@ test("Oversize raw session (>200k chars) blocks handoff with ready harnesses, al
     await daemon.stop();
   }
 });
+
+test("HarnessHealthTracker discovers Codex and Claude models from local caches without duplicate default", async () => {
+  const tmp = await makeTempDir();
+  const homeDir = path.join(tmp, "home");
+  await fs.mkdir(path.join(homeDir, ".codex"), { recursive: true });
+  await fs.mkdir(path.join(homeDir, ".claude", "cache", "model-catalog"), { recursive: true });
+
+  await fs.writeFile(
+    path.join(homeDir, ".codex", "models_cache.json"),
+    JSON.stringify({
+      models: [
+        { slug: "gpt-6.2-sol", visibility: "list" },
+        { slug: "gpt-reserve", visibility: "hide" },
+        { slug: "default", visibility: "list" },
+        { slug: "gpt-6.1-terra", visibility: "list" },
+      ],
+    }),
+    "utf8",
+  );
+
+  await fs.writeFile(
+    path.join(homeDir, ".claude", "cache", "model-catalog", "test-cc.json"),
+    JSON.stringify({
+      catalog: {
+        config: {
+          models: [
+            { id: "claude-opus-5-5", section: "main" },
+            { id: "claude-sonnet-5-5", section: "main" },
+            { id: "claude-opus-4-8", section: "overflow" },
+            { id: "default", section: "overflow" },
+          ],
+        },
+      },
+    }),
+    "utf8",
+  );
+
+  const health = new HarnessHealthTracker({
+    stateFile: path.join(tmp, "health.json"),
+    homeDir,
+    runner: mockAllReadyProbe,
+  });
+
+  const reports = await health.probeAll();
+  const codex = reports.find((r) => r.id === "codex");
+  const claude = reports.find((r) => r.id === "claude");
+
+  assert.deepEqual(codex?.models, ["gpt-6.2-sol", "gpt-6.1-terra"]);
+  assert.ok(!codex?.models.includes("default"));
+  assert.ok(!codex?.models.includes("gpt-reserve"));
+
+  assert.deepEqual(claude?.models, [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-opus-4-8",
+  ]);
+  assert.ok(!claude?.models.includes("default"));
+});

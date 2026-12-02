@@ -366,6 +366,14 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     [harnesses, compactionHarness],
   );
 
+  const selectedHarnessModels = useMemo(
+    () =>
+      selectedReadyHarness
+        ? selectedReadyHarness.models.filter((m) => m.trim().toLowerCase() !== "default")
+        : [],
+    [selectedReadyHarness],
+  );
+
   const checkedAtLabel = harnesses[0]?.checkedAt
     ? formatClockTime(harnesses[0].checkedAt)
     : probingHarnesses
@@ -663,9 +671,14 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                       <div className="relay-readiness-sub">
                         {h.status === "ready" ? (
                           <span>
-                            {h.models.length > 0
-                              ? `${h.models.length} model${h.models.length === 1 ? "" : "s"} detected`
-                              : "Authenticated and ready"}
+                            {(() => {
+                              const count = h.models.filter(
+                                (m) => m.trim().toLowerCase() !== "default",
+                              ).length;
+                              return count > 0
+                                ? `${count} model${count === 1 ? "" : "s"} detected`
+                                : "Authenticated and ready";
+                            })()}
                           </span>
                         ) : (
                           <span>
@@ -915,7 +928,13 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                                 {healthStatusLabel(h.status)}
                               </span>
                               {ready && (
-                                <span className="ws-row-meta">{h.models.length} models</span>
+                                <span className="ws-row-meta">
+                                  {
+                                    h.models.filter((m) => m.trim().toLowerCase() !== "default")
+                                      .length
+                                  }{" "}
+                                  models
+                                </span>
                               )}
                             </div>
 
@@ -943,7 +962,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                           ) : (
                             <>
                               <option value="">Default</option>
-                              {selectedReadyHarness.models.map((m) => (
+                              {selectedHarnessModels.map((m) => (
                                 <option key={m} value={m}>
                                   {m}
                                 </option>
@@ -954,8 +973,8 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                       </label>
                       <span className="relay-model-hint">
                         {selectedReadyHarness
-                          ? selectedReadyHarness.models.length > 0
-                            ? `${selectedReadyHarness.models.length} model(s) available`
+                          ? selectedHarnessModels.length > 0
+                            ? `${selectedHarnessModels.length} model(s) available`
                             : "Uses default model"
                           : "Select a harness above first"}
                       </span>
