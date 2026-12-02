@@ -23,7 +23,12 @@ export type IconName =
   | "archive"
   | "user"
   | "terminal"
-  | "check";
+  | "check"
+  | "zap"
+  | "eye"
+  | "code"
+  | "save"
+  | "sliders";
 
 const PATHS: Record<IconName, string> = {
   relay: '<path d="M4 17l5-10 6 10 5-10M4 17h4m8-10h4"/>',
@@ -53,6 +58,11 @@ const PATHS: Record<IconName, string> = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
   terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
   check: '<path d="m5 12 5 5L20 7"/>',
+  zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+  code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+  sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
 };
 
 export function Icon({ name }: { name: IconName }) {

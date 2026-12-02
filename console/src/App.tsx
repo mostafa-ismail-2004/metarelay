@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChatView } from "./components/ChatView";
 import { Icon } from "./components/Icons";
 import { MemoryView } from "./components/MemoryView";
+import { RelayView } from "./components/RelayView";
 import { SkillsView } from "./components/SkillsView";
 import { WorkflowsView } from "./components/WorkflowsView";
 import {
@@ -12,7 +12,7 @@ import {
   type ServerSummary,
 } from "./lib/api";
 
-type PageKey = "proxy" | "memory" | "skills" | "workflows" | "chat";
+type PageKey = "relay" | "proxy" | "memory" | "skills" | "workflows";
 type ThemePreference = "light" | "dark" | "system";
 
 const THEME_STORAGE_KEY = "metarelay.theme";
@@ -118,7 +118,7 @@ function draftFromServer(summary: ServerSummary): FormDraft {
 }
 
 export function App() {
-  const [page, setPage] = useState<PageKey>("chat");
+  const [page, setPage] = useState<PageKey>("relay");
   const [themePref, setThemePref] = useState<ThemePreference>(readInitialTheme);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [servers, setServers] = useState<ServerSummary[]>([]);
@@ -440,7 +440,7 @@ export function App() {
           ? "Skills"
           : page === "workflows"
             ? "Workflows"
-            : "Chat & Handoffs";
+            : "Session Relay";
 
   return (
     <div className="shell">
@@ -460,11 +460,11 @@ export function App() {
           <nav aria-label="Workspace">
             <button
               type="button"
-              aria-current={page === "chat" ? "page" : undefined}
-              onClick={() => setPage("chat")}
+              aria-current={page === "relay" ? "page" : undefined}
+              onClick={() => setPage("relay")}
             >
-              <Icon name="chat" />
-              Chat
+              <Icon name="relay" />
+              Session Relay
             </button>
             <button
               type="button"
@@ -563,8 +563,8 @@ export function App() {
 
         <div className="content">
           <div className="page-enter" key={page}>
-            {page === "chat" ? (
-              <ChatView totalTools={totalTools} onOpenProxy={() => setPage("proxy")} />
+            {page === "relay" ? (
+              <RelayView onToast={showToast} />
             ) : page === "memory" ? (
               <MemoryView onToast={showToast} />
             ) : page === "skills" ? (

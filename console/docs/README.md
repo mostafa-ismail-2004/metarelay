@@ -4,7 +4,10 @@ Single-page React + Vite web console served by the MetaRelay daemon (default `ht
 
 ## Workspace Views
 
-- **Chat & Handoffs (`console/src/components/ChatView.tsx`)**: Interactive preview of unified cross-harness chat sessions and handoffs.
+- **Session Relay (`console/src/components/RelayView.tsx`)**: Live cross-harness session transfer workspace backed by `/api/relay/*`:
+  - **Saved Relay Preferences**: Immediate `Raw Verbatim` / `AI Compact` mode toggle plus `Keep Recent Turns` and `Max Raw Chars` persisted in `~/metarelay/config.yml`.
+  - **Native Compaction Harnesses Readiness**: Live probes of native-provider harnesses (`codex`, `claude`, `agy` — wrapper harnesses excluded) showing `Ready`, `Auth Required` hints, and `Quota Cooldown` timers with manual reset.
+  - **Native Sessions Catalog & Context Extractor**: Searchable, source-filtered list of local Codex, Claude Code, OpenClaw, and Antigravity sessions, explicit compaction harness & model selection (greyed-out/locked when non-ready), Preview / Raw Markdown output with cache indicator, and 1-click Copy / CLI command bar.
 - **MCP Proxy (`console/src/App.tsx`)**: Live server registry backed by `/api/mcp/*` (Quick Connect presets, custom `stdio` / `http` / `sse` forms, OAuth 2.1 connect/revoke, enable toggles, tool inspector drawer).
 - **Memory (`console/src/components/MemoryView.tsx`)**: Live 2-tier shared Markdown workspace backed by `/api/memory/*`:
   - **Short-Term Scratchpad** (`short-term.md`): inline quick-note logger with tags and revision-guarded Archive & Clear into `.archive/`.

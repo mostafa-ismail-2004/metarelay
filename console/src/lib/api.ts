@@ -216,6 +216,57 @@ export interface SyncSchedulesResult {
   removed: string[];
 }
 
+export type RelayMode = "raw" | "compact";
+export type RelayHarness = "codex" | "claude" | "openclaw" | "antigravity";
+export type NativeCompactionHarnessId = "codex" | "claude" | "agy";
+export type HarnessHealthStatus =
+  | "ready"
+  | "not_installed"
+  | "auth_required"
+  | "quota_exhausted"
+  | "error";
+
+export interface HarnessHealthReport {
+  id: NativeCompactionHarnessId;
+  label: string;
+  provider: string;
+  status: HarnessHealthStatus;
+  models: string[];
+  reason?: string;
+  fixHint?: string;
+  cooldownUntil?: string;
+  checkedAt: string;
+}
+
+export interface RelayConfig {
+  mode: RelayMode;
+  keepRecentTurns: number;
+  maxRawChars: number;
+}
+
+export interface RelaySessionSummary {
+  harness: RelayHarness;
+  sessionId: string;
+  title: string;
+  cwd?: string;
+  filePath: string;
+  updatedAt: string;
+  mtimeMs: number;
+  turnCount: number;
+  sizeBytes: number;
+}
+
+export interface RelayExtractResult {
+  session: RelaySessionSummary;
+  mode: RelayMode;
+  cached: boolean;
+  content: string;
+  turnCount: number;
+  charCount: number;
+  compactionHarness?: NativeCompactionHarnessId;
+  compactionModel?: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -449,4 +500,40 @@ export const metaRelayApi = {
     jsonFetch<WorkflowRunDetail>(
       `/api/workflows/${encodeURIComponent(name)}/runs/${encodeURIComponent(runId)}`,
     ),
+
+  // Session Relay
+  getRelayHarnesses: () =>
+    jsonFetch<{ harnesses: HarnessHealthReport[] }>("/api/relay/harnesses"),
+  resetRelayHarness: (id: NativeCompactionHarnessId) =>
+    jsonFetch<{ ok: boolean; harness?: HarnessHealthReport; harnesses: HarnessHealthReport[] }>(
+      `/api/relay/harnesses/${encodeURIComponent(id)}/reset`,
+      { method: "POST", body: "{}" },
+    ),
+  getRelayConfig: () => jsonFetch<{ relay: RelayConfig }>("/api/relay/config"),
+  updateRelayConfig: (patch: Partial<RelayConfig>) =>
+    jsonFetch<{ relay: RelayConfig }>("/api/relay/config", {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  listRelaySessions: (params?: { harness?: RelayHarness | "all"; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.harness) query.set("harness", params.harness);
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    const qs = query.toString();
+    return jsonFetch<{ sessions: RelaySessionSummary[] }>(
+      `/api/relay/sessions${qs ? `?${qs}` : ""}`,
+    );
+  },
+  extractRelaySession: (payload: {
+    harness: RelayHarness;
+    sessionId?: string;
+    mode?: RelayMode;
+    compactionHarness?: NativeCompactionHarnessId;
+    compactionModel?: string;
+    keepRecentTurns?: number;
+  }) =>
+    jsonFetch<RelayExtractResult>("/api/relay/extract", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
