@@ -17,3 +17,7 @@ harnesses:
   # Automatically update the `metarelay` MCP URL in detected harnesses on daemon start
   # so changing server.port keeps Codex, Claude Code, OpenClaw, and Antigravity in sync.
   autoSyncOnStart: true
+
+workflows:
+  # Default harness used when a scheduled or manual workflow specifies `harness: auto`
+  defaultHarness: codex

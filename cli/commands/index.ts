@@ -3,6 +3,7 @@ import { McpRegistry } from "../../mcp/registry.js";
 import { SecretStore } from "../../mcp/secrets.js";
 import { MemoryStore } from "../../memory/store.js";
 import { SkillStore } from "../../skills/store.js";
+import { WorkflowStore } from "../../workflows/store.js";
 import { resolveVerifiedBaseUrl, type CliIo } from "../client.js";
 import {
   SUPPORTED_SHELLS,
@@ -21,6 +22,7 @@ import { runStartCommand, runStatusCommand, runSyncCommand } from "./daemon.js";
 import { runMcpCommand } from "./mcp.js";
 import { runMemoryCommand } from "./memory.js";
 import { runSkillsCommand } from "./skills.js";
+import { runWorkflowsCommand } from "./workflows.js";
 
 export { resolveVerifiedBaseUrl, type CliIo } from "../client.js";
 
@@ -99,6 +101,15 @@ async function dispatchCli(argv: string[], io: CliIo): Promise<number> {
           return [];
         }
       },
+      getWorkflowNames: async () => {
+        try {
+          const store = new WorkflowStore(config.workflowsDir);
+          const list = await store.list();
+          return list.map((w) => w.name);
+        } catch {
+          return [];
+        }
+      },
     });
     if (completions.length > 0) {
       io.stdout(completions.join("\n") + "\n");
@@ -134,6 +145,8 @@ async function dispatchCli(argv: string[], io: CliIo): Promise<number> {
       return runMemoryCommand(rest, { config, io });
     case "skills":
       return runSkillsCommand(rest, { config, io });
+    case "workflows":
+      return runWorkflowsCommand(rest, { config, io });
     default:
       io.stderr(`Unknown command "${cmd}". Run "metarelay --help" for usage.\n`);
       return 1;

@@ -8,6 +8,7 @@ export const TOP_LEVEL_COMMANDS = [
   "mcp",
   "memory",
   "skills",
+  "workflows",
   "completion",
   "help",
 ] as const;
@@ -42,6 +43,19 @@ export const SKILLS_SUBCOMMANDS = [
   "write",
   "delete",
   "import",
+] as const;
+
+export const WORKFLOWS_SUBCOMMANDS = [
+  "list",
+  "load",
+  "write",
+  "delete",
+  "seed",
+  "schedule",
+  "unschedule",
+  "sync-schedules",
+  "run",
+  "logs",
 ] as const;
 
 export const SUPPORTED_SHELLS: readonly SupportedShell[] = [
@@ -120,6 +134,26 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   ],
   "skills:delete": ["--help"],
   "skills:import": ["--overwrite", "--json", "--help"],
+  "workflows:list": ["--tag", "--scheduled", "--json", "--help"],
+  "workflows:load": ["--json", "--help"],
+  "workflows:write": [
+    "--name",
+    "--title",
+    "--description",
+    "--tag",
+    "--body",
+    "--body-file",
+    "--expected-revision",
+    "--json",
+    "--help",
+  ],
+  "workflows:delete": ["--help"],
+  "workflows:seed": ["--json", "--help"],
+  "workflows:schedule": ["--cron", "--harness", "--model", "--disable", "--no-sync", "--json", "--help"],
+  "workflows:unschedule": ["--no-sync", "--help"],
+  "workflows:sync-schedules": ["--json", "--help"],
+  "workflows:run": ["--harness", "--model", "--trigger", "--dry-run", "--json", "--help"],
+  "workflows:logs": ["--run", "--limit", "--json", "--help"],
   completion: ["--help"],
 };
 
@@ -127,6 +161,7 @@ export interface CompletionContext {
   getServerIds: () => Promise<string[]> | string[];
   getSkillNames?: () => Promise<string[]> | string[];
   getMemoryPaths?: () => Promise<string[]> | string[];
+  getWorkflowNames?: () => Promise<string[]> | string[];
 }
 
 function filterPrefix(candidates: readonly string[], prefix: string): string[] {
@@ -163,6 +198,9 @@ export async function completeArgs(
   if (prev === "--type") {
     return filterPrefix(["profile", "decision", "lesson", "project", "review", "note"], current);
   }
+  if (prev === "--harness") {
+    return filterPrefix(["auto", "codex", "claude", "openclaw"], current);
+  }
 
   // Position 0: top-level command
   if (beforeCurrent.length === 0) {
@@ -176,6 +214,27 @@ export async function completeArgs(
       return filterPrefix(SUPPORTED_SHELLS, current);
     }
     return filterPrefix(COMMAND_FLAGS.completion, current);
+  }
+
+  if (cmd === "workflows") {
+    if (beforeCurrent.length === 1 && !current.startsWith("-")) {
+      return filterPrefix(WORKFLOWS_SUBCOMMANDS, current);
+    }
+    const sub = beforeCurrent[1];
+    if (
+      !current.startsWith("-") &&
+      (sub === "load" ||
+        sub === "delete" ||
+        sub === "schedule" ||
+        sub === "unschedule" ||
+        sub === "run" ||
+        sub === "logs") &&
+      ctx.getWorkflowNames
+    ) {
+      const names = await ctx.getWorkflowNames();
+      return filterPrefix(names, current);
+    }
+    return filterPrefix(COMMAND_FLAGS[`workflows:${sub}`] ?? ["--help"], current);
   }
 
   if (cmd === "skills") {

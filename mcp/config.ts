@@ -28,6 +28,11 @@ const configFileSchema = z.object({
       autoSyncOnStart: z.boolean().optional(),
     })
     .optional(),
+  workflows: z
+    .object({
+      defaultHarness: z.enum(["codex", "claude", "openclaw"]).optional(),
+    })
+    .optional(),
 });
 
 type PartialConfigFile = z.infer<typeof configFileSchema>;
@@ -39,10 +44,12 @@ export interface MetaRelayConfig {
   mcpDir: string;
   memoryDir: string;
   skillsDir: string;
+  workflowsDir: string;
   serversFile: string;
   stateDir: string;
   secretsFile: string;
   oauthDir: string;
+  workflowRunsDir: string;
   runtimeFile: string;
   host: string;
   port: number;
@@ -51,6 +58,7 @@ export interface MetaRelayConfig {
   consolePort: number;
   consoleUrl: string;
   autoSyncHarnesses: boolean;
+  defaultWorkflowHarness: "codex" | "claude" | "openclaw";
 }
 
 export function expandHome(inputPath: string): string {
@@ -159,9 +167,20 @@ export function resolveConfig(overrides?: {
     baseYaml.harnesses?.autoSyncOnStart ??
     true;
 
+  const defaultWorkflowHarness =
+    (process.env.METARELAY_DEFAULT_WORKFLOW_HARNESS as
+      | "codex"
+      | "claude"
+      | "openclaw"
+      | undefined) ??
+    userYaml.workflows?.defaultHarness ??
+    baseYaml.workflows?.defaultHarness ??
+    "codex";
+
   const mcpDir = path.join(initialHome, "mcp");
   const memoryDir = path.join(initialHome, "memory");
   const skillsDir = path.join(initialHome, "skills");
+  const workflowsDir = path.join(initialHome, "workflows");
   const stateDir = path.join(initialHome, ".state");
 
   return {
@@ -171,10 +190,12 @@ export function resolveConfig(overrides?: {
     mcpDir,
     memoryDir,
     skillsDir,
+    workflowsDir,
     serversFile: path.join(mcpDir, "servers.yaml"),
     stateDir,
     secretsFile: path.join(stateDir, "secrets.json"),
     oauthDir: path.join(stateDir, "oauth"),
+    workflowRunsDir: path.join(stateDir, "workflow-runs"),
     runtimeFile: path.join(stateDir, "runtime.json"),
     host,
     port,
@@ -183,5 +204,6 @@ export function resolveConfig(overrides?: {
     consolePort,
     consoleUrl,
     autoSyncHarnesses,
+    defaultWorkflowHarness,
   };
 }

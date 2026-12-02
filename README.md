@@ -17,7 +17,8 @@ metarelay/
 │   └── docs/          # Detailed Memory documentation
 ├── skills/            # Native harness skill (SKILL.md + global snippet)
 │   └── docs/          # Detailed Skills documentation
-└── workflows/         # Reusable named Markdown workflows (upcoming)
+└── workflows/         # Reusable named Markdown workflows + OS cron scheduling
+    └── docs/          # Detailed Workflows documentation
 ```
 
 User-authored configuration, secrets, and runtime state live under `~/metarelay/` so they survive repo upgrades.
@@ -47,4 +48,5 @@ When `harnesses.autoSyncOnStart` is enabled, starting MetaRelay automatically up
 - [MCP Proxy (`mcp/docs/README.md`)](./mcp/docs/README.md)
 - [Shared Memory (`memory/docs/README.md`)](./memory/docs/README.md)
 - [Native Harness Skills (`skills/docs/README.md`)](./skills/docs/README.md)
+- [Shared Workflows (`workflows/docs/README.md`)](./workflows/docs/README.md)
 - [Web Console (`console/docs/README.md`)](./console/docs/README.md)

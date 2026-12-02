@@ -17,6 +17,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "  mcp            Manage upstream MCP servers, presets, and OAuth",
       "  memory         Manage 2-tier shared Markdown memory (short-term + long-term)",
       "  skills         Manage Progressive Disclosure shared skills",
+      "  workflows      Manage reusable Markdown workflows, OS cron schedules, and run history",
       "  completion     Print shell tab-completion script (bash|zsh|fish|powershell)",
       "  help           Show help for any command (or pass --help / -h anywhere)",
     ],
@@ -245,6 +246,74 @@ const HELP_TREE: Record<string, HelpEntry> = {
   "skills:import": {
     usage: "metarelay skills import <source-dir> [--overwrite] [--json]",
     summary: "Bulk-import all Agent Skills (<name>/SKILL.md) found inside a directory.",
+  },
+
+  workflows: {
+    usage:
+      "metarelay workflows <list|load|write|delete|seed|schedule|unschedule|sync-schedules|run|logs> [options]",
+    summary:
+      "Manage reusable Markdown workflows, OS-native cron schedules (crontab/launchd/schtasks), and run history.",
+    details: [
+      "Subcommands:",
+      "  list            List workflows (optional --tag or --scheduled)",
+      "  load <name>     Print full workflow Markdown and schedule metadata",
+      "  write           Create or update a workflow",
+      "  delete <name>   Delete a workflow",
+      "  seed            Create built-in starter workflows (secretary, consolidate-memory)",
+      "  schedule <name> Set cron schedule + target harness/model and sync to OS scheduler",
+      "  unschedule <n>  Remove schedule from workflow and OS scheduler",
+      "  sync-schedules  Re-sync all enabled workflows to the host OS scheduler",
+      "  run <name>      Execute workflow via target harness and record run history",
+      "  logs <name>     Show run history or read a specific run log",
+    ],
+    examples: [
+      "metarelay workflows seed",
+      'metarelay workflows schedule secretary --cron "0 17 * * 5" --harness codex',
+      "metarelay workflows run secretary --dry-run",
+    ],
+  },
+  "workflows:list": {
+    usage: "metarelay workflows list [--tag <tag>] [--scheduled] [--json]",
+    summary: "List named workflows under ~/metarelay/workflows/.",
+  },
+  "workflows:load": {
+    usage: "metarelay workflows load <name> [--json]",
+    summary: "Load a named workflow's full Markdown instructions and schedule metadata.",
+  },
+  "workflows:write": {
+    usage:
+      "metarelay workflows write --name <slug> --title <t> --description <d> (--body <md> | --body-file <file>) [options]",
+    summary: "Create or update a named workflow (<name>.md).",
+  },
+  "workflows:delete": {
+    usage: "metarelay workflows delete <name>",
+    summary: "Delete a named workflow.",
+  },
+  "workflows:seed": {
+    usage: "metarelay workflows seed [--json]",
+    summary: "Seed built-in starter workflows (secretary, consolidate-memory) without overwriting existing ones.",
+  },
+  "workflows:schedule": {
+    usage:
+      'metarelay workflows schedule <name> --cron "<expr>" [--harness <auto|codex|claude|openclaw>] [--model <id>] [--disable] [--no-sync]',
+    summary: "Attach a 5-field cron schedule + harness/model to a workflow and sync to the OS scheduler.",
+  },
+  "workflows:unschedule": {
+    usage: "metarelay workflows unschedule <name> [--no-sync]",
+    summary: "Remove the schedule from a workflow and update the OS scheduler.",
+  },
+  "workflows:sync-schedules": {
+    usage: "metarelay workflows sync-schedules [--json]",
+    summary: "Sync all enabled workflow schedules to crontab (Linux), launchd (macOS), or schtasks (Windows).",
+  },
+  "workflows:run": {
+    usage:
+      "metarelay workflows run <name> [--harness <auto|codex|claude|openclaw>] [--model <id>] [--trigger <manual|schedule>] [--dry-run] [--json]",
+    summary: "Run a workflow using its configured (or overridden) harness/model and record history.",
+  },
+  "workflows:logs": {
+    usage: "metarelay workflows logs <name> [--run <runId>] [--limit <n>] [--json]",
+    summary: "List recent runs for a workflow or inspect a specific run's full output log.",
   },
 };
 
