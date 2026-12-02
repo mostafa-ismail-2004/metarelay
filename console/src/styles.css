@@ -2015,3 +2015,66 @@ details[open] summary { margin-bottom: 12px; }
     align-items: flex-start;
   }
 }
+
+.relay-handoff-ready {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: var(--accent-light);
+  border: 1px solid var(--accent-border);
+  color: var(--ink);
+  font-size: 13px;
+}
+.relay-handoff-ready code {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+.relay-handoffs-panel {
+  margin-top: 18px;
+}
+.relay-handoffs-list {
+  display: grid;
+  gap: 10px;
+}
+.relay-handoff-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  transition: border-color 160ms var(--ease-out), background 160ms var(--ease-out);
+}
+.relay-handoff-row.is-active {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+.relay-handoff-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.relay-handoff-title {
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.relay-handoff-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font: 12px/1.4 var(--mono);
+  color: var(--muted);
+}

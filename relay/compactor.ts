@@ -30,6 +30,7 @@ import {
   type NativeCompactionHarnessId,
   type ProbeRunner,
 } from "./health.js";
+import { RelayHandoffStore } from "./handoffs.js";
 
 export { DEFAULT_THINKING_EFFORT, THINKING_EFFORT_ORDER };
 
@@ -259,12 +260,14 @@ export class RelayService {
   private readonly roots?: RelaySessionRoots;
   private readonly executor: RelayExecutor;
   readonly health: HarnessHealthTracker;
+  readonly handoffs: RelayHandoffStore;
 
   constructor(options: {
     config: MetaRelayConfig;
     roots?: RelaySessionRoots;
     executor?: RelayExecutor;
     health?: HarnessHealthTracker;
+    handoffs?: RelayHandoffStore;
     probeRunner?: ProbeRunner;
   }) {
     this.config = options.config;
@@ -275,6 +278,11 @@ export class RelayService {
       new HarnessHealthTracker({
         stateFile: options.config.harnessHealthFile,
         runner: options.probeRunner,
+      });
+    this.handoffs =
+      options.handoffs ??
+      new RelayHandoffStore({
+        dir: options.config.relayHandoffsDir,
       });
   }
 

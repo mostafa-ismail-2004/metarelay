@@ -14,6 +14,7 @@ import {
   buildCompactionInvocation,
   renderRawRelay,
 } from "../compactor.js";
+import { RelayHandoffStore, formatHandoffPrompt } from "../handoffs.js";
 import {
   extractSessionTurns,
   listNativeSessions,
@@ -776,4 +777,126 @@ test("HarnessHealthTracker discovers Codex and Claude models from local caches w
   });
   assert.equal(agyOpts[1]?.id, "gemini-pro-orchestrator");
   assert.deepEqual(agyOpts[1]?.effortLevels, []);
+});
+
+test("RelayHandoffStore stages, pulls via MCP relay_pull, enforces raw cap & expiry, and deletes", async () => {
+  const tmp = await makeTempDir();
+  const homeDir = path.join(tmp, "home");
+  const roots = await seedMockHarnessSessions(tmp);
+
+  let nowMs = 1_700_000_000_000;
+  const expiredStore = new RelayHandoffStore({
+    dir: path.join(tmp, "handoffs"),
+    ttlMs: 1_000,
+    now: () => nowMs,
+  });
+
+  // Oversize raw content cannot be staged
+  await assert.rejects(
+    () =>
+      expiredStore.create({
+        sourceHarness: "claude",
+        sessionId: "s-over",
+        title: "Too Big",
+        mode: "raw",
+        content: "x".repeat(MAX_RAW_RELAY_CHARS + 1),
+        charCount: MAX_RAW_RELAY_CHARS + 1,
+        tokenCount: 60000,
+        tokenCountExact: false,
+      }),
+    /exceeds the .* limit/i,
+  );
+
+  // Valid compact handoff expires after TTL
+  const stagedExp = await expiredStore.create({
+    sourceHarness: "codex",
+    sessionId: "s-1",
+    title: "Temp Handoff",
+    mode: "compact",
+    content: "## Goal\nResume work",
+    charCount: 20,
+    tokenCount: 5,
+    tokenCountExact: true,
+    compactionHarness: "claude",
+    compactionEffort: "medium",
+  });
+  assert.match(stagedExp.id, /^hr_[a-f0-9]{8}$/);
+  assert.equal((await expiredStore.list()).length, 1);
+
+  nowMs += 2_000;
+  assert.equal(await expiredStore.get(stagedExp.id), null);
+  assert.equal((await expiredStore.list()).length, 0);
+
+  // Live REST + MCP relay_pull lifecycle
+  const daemon = await createMetaRelayDaemon({
+    homeDir,
+    port: 0,
+    watchRegistry: false,
+    serveConsole: false,
+    syncHarnesses: false,
+    relayRoots: roots,
+    relayProbeRunner: mockAllReadyProbe,
+  });
+  const baseUrl = await daemon.start();
+  const client = new Client({ name: "relay-pull-client", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
+
+  try {
+    const postRes = await fetch(`${baseUrl}/api/relay/handoffs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        sourceHarness: "codex",
+        sessionId: "codex-sess-001",
+        title: "OAuth Callback Fix",
+        cwd: "/repo/app",
+        mode: "compact",
+        content: "## Goal\nFinish OAuth callback check.",
+        charCount: 37,
+        tokenCount: 9,
+        tokenCountExact: true,
+        compactionHarness: "claude",
+        compactionModel: "claude-opus-5-5",
+        compactionEffort: "medium",
+      }),
+    });
+    assert.equal(postRes.status, 201);
+    const created = (await postRes.json()) as {
+      handoff: { id: string; title: string };
+      prompt: string;
+    };
+    assert.match(created.handoff.id, /^hr_[a-f0-9]{8}$/);
+    assert.equal(created.prompt, formatHandoffPrompt(created.handoff.id));
+
+    await client.connect(transport);
+    const toolsRes = await client.listTools();
+    assert.ok(toolsRes.tools.some((t) => t.name === "relay_pull"));
+
+    const pullRes = await client.callTool({
+      name: "relay_pull",
+      arguments: { handoffId: created.handoff.id },
+    });
+    assert.notEqual(pullRes.isError, true);
+    const pulled = JSON.parse(
+      (pullRes.content[0] as { text: string }).text,
+    ) as { id: string; content: string; title: string };
+    assert.equal(pulled.id, created.handoff.id);
+    assert.equal(pulled.title, "OAuth Callback Fix");
+    assert.match(pulled.content, /Finish OAuth callback check/);
+
+    // Delete removes it and subsequent relay_pull returns isError: true
+    const delRes = await fetch(`${baseUrl}/api/relay/handoffs/${created.handoff.id}`, {
+      method: "DELETE",
+    });
+    assert.equal(delRes.status, 200);
+
+    const missingRes = await client.callTool({
+      name: "relay_pull",
+      arguments: { handoffId: created.handoff.id },
+    });
+    assert.equal(missingRes.isError, true);
+  } finally {
+    await transport.close();
+    await daemon.stop();
+  }
 });

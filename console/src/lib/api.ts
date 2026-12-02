@@ -279,6 +279,27 @@ export interface RelayExtractResult {
   compactionEffort?: string;
 }
 
+export interface RelayHandoffSummary {
+  id: string;
+  sourceHarness: RelayHarness;
+  sessionId: string;
+  title: string;
+  cwd?: string;
+  mode: RelayMode;
+  charCount: number;
+  tokenCount: number;
+  tokenCountExact: boolean;
+  compactionHarness?: string;
+  compactionModel?: string;
+  compactionEffort?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface RelayHandoffRecord extends RelayHandoffSummary {
+  content: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -550,4 +571,33 @@ export const metaRelayApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  listRelayHandoffs: () =>
+    jsonFetch<{ handoffs: RelayHandoffSummary[] }>("/api/relay/handoffs"),
+  createRelayHandoff: (payload: {
+    sourceHarness: RelayHarness;
+    sessionId: string;
+    title: string;
+    cwd?: string;
+    mode: RelayMode;
+    content: string;
+    charCount: number;
+    tokenCount: number;
+    tokenCountExact: boolean;
+    compactionHarness?: string;
+    compactionModel?: string;
+    compactionEffort?: string;
+  }) =>
+    jsonFetch<{ handoff: RelayHandoffRecord; prompt: string }>("/api/relay/handoffs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getRelayHandoff: (id: string) =>
+    jsonFetch<{ handoff: RelayHandoffRecord; prompt: string }>(
+      `/api/relay/handoffs/${encodeURIComponent(id)}`,
+    ),
+  deleteRelayHandoff: (id: string) =>
+    jsonFetch<{ ok: boolean; id: string }>(
+      `/api/relay/handoffs/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
 };

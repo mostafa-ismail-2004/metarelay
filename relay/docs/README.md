@@ -15,10 +15,11 @@ Retroactive cross-harness context extraction & optional AI compaction so you can
 
 ## Interfaces
 
-- **MCP Tools (`relay/mcp-provider.ts`)**: `relay_list_sessions`, `relay_extract`
-- **REST API (`relay/api.ts`)**: `GET /api/relay/harnesses`, `POST /api/relay/harnesses/:id/reset`, `GET /api/relay/config`, `PUT /api/relay/config`, `GET /api/relay/sessions`, `POST /api/relay/extract`
+- **Staged Handoffs (`relay/handoffs.ts`)**: Once a valid context is prepared (`raw` ≤ 200k or AI-compacted), staging saves a temporary file (`hr_<8-hex>.json`, 24h TTL) under `~/metarelay/.state/relay-handoffs/` so any harness can pull it in one MCP call via `relay_pull`.
+- **MCP Tools (`relay/mcp-provider.ts`)**: `relay_list_sessions`, `relay_extract`, `relay_pull`
+- **REST API (`relay/api.ts`)**: `GET /api/relay/harnesses`, `POST /api/relay/harnesses/:id/reset`, `GET /api/relay/config`, `PUT /api/relay/config`, `GET /api/relay/sessions`, `POST /api/relay/extract`, `GET /api/relay/handoffs`, `POST /api/relay/handoffs`, `GET /api/relay/handoffs/:id`, `DELETE /api/relay/handoffs/:id`
 - **CLI (`cli/commands/relay.ts`)**:
   - `metarelay relay list [--harness all|codex|claude|openclaw|antigravity] [--limit N] [--json]`
   - `metarelay relay harnesses [--json]`
-  - `metarelay relay extract <harness> [sessionId] [--raw | --compact --compaction-harness <codex|claude|agy> [--model <m>]]`
+  - `metarelay relay extract <harness> [sessionId] [--raw | --compact --compaction-harness <codex|claude|agy> [--model <m>] [--effort <low|medium|high|xhigh|max>]]`
   - `metarelay relay config [get | set --mode raw|compact --keep-turns <n>]`

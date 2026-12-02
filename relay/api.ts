@@ -8,6 +8,7 @@ import {
 } from "../mcp/config.js";
 import { RawContextTooLargeError, type RelayService } from "./compactor.js";
 import { normalizeRelayHarness } from "./extractors.js";
+import { formatHandoffPrompt } from "./handoffs.js";
 import {
   NATIVE_COMPACTION_HARNESSES,
   THINKING_EFFORT_ORDER,
@@ -169,5 +170,79 @@ export function mountRelayApi(app: FastifyInstance, service: RelayService): void
       const { status, body } = handleRelayError(err);
       return reply.status(status).send(body);
     }
+  });
+
+  app.get("/api/relay/handoffs", async () => {
+    const handoffs = await service.handoffs.list();
+    return { handoffs };
+  });
+
+  app.post("/api/relay/handoffs", async (req, reply) => {
+    try {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const sourceHarness = normalizeRelayHarness(String(b.sourceHarness ?? ""));
+      const sessionId = typeof b.sessionId === "string" ? b.sessionId.trim() : "";
+      const title = typeof b.title === "string" ? b.title.trim() : "";
+      const content = typeof b.content === "string" ? b.content : "";
+      const mode = b.mode === "raw" || b.mode === "compact" ? (b.mode as RelayMode) : null;
+
+      if (!sessionId || !title || !content.trim() || !mode) {
+        return reply.status(400).send({
+          error: "sourceHarness, sessionId, title, mode (raw | compact), and content are required.",
+        });
+      }
+
+      const handoff = await service.handoffs.create({
+        sourceHarness,
+        sessionId,
+        title,
+        cwd: typeof b.cwd === "string" && b.cwd.trim() ? b.cwd.trim() : undefined,
+        mode,
+        content,
+        charCount: typeof b.charCount === "number" ? b.charCount : content.length,
+        tokenCount: typeof b.tokenCount === "number" ? b.tokenCount : 0,
+        tokenCountExact: Boolean(b.tokenCountExact),
+        compactionHarness:
+          typeof b.compactionHarness === "string" && b.compactionHarness.trim()
+            ? b.compactionHarness.trim()
+            : undefined,
+        compactionModel:
+          typeof b.compactionModel === "string" && b.compactionModel.trim()
+            ? b.compactionModel.trim()
+            : undefined,
+        compactionEffort:
+          typeof b.compactionEffort === "string" && b.compactionEffort.trim()
+            ? b.compactionEffort.trim()
+            : undefined,
+      });
+
+      return reply.status(201).send({
+        handoff,
+        prompt: formatHandoffPrompt(handoff.id),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/exceeds the .* limit/i.test(msg)) {
+        return reply.status(400).send({ error: msg });
+      }
+      const { status, body } = handleRelayError(err);
+      return reply.status(status).send(body);
+    }
+  });
+
+  app.get<{ Params: { id: string } }>("/api/relay/handoffs/:id", async (req, reply) => {
+    const handoff = await service.handoffs.get(req.params.id);
+    if (!handoff) {
+      return reply.status(404).send({ error: `Handoff "${req.params.id}" not found or expired.` });
+    }
+    return reply.send({ handoff, prompt: formatHandoffPrompt(handoff.id) });
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/relay/handoffs/:id", async (req, reply) => {
+    const ok = await service.handoffs.delete(req.params.id);
+    if (!ok) {
+      return reply.status(404).send({ error: `Handoff "${req.params.id}" not found.` });
+    }
+    return reply.send({ ok: true, id: req.params.id });
   });
 }

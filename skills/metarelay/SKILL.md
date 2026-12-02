@@ -1,11 +1,11 @@
 ---
 name: metarelay
-description: Use MetaRelay's shared MCP tools for cross-harness memory, skills, decisions, lessons, reviews, and reusable workflows. Load this skill whenever starting a non-trivial task, switching harnesses, recording a decision or user correction, or checking shared skills.
+description: Use MetaRelay's shared MCP tools for cross-harness memory, skills, workflows, and session relay handoffs across Codex, Claude Code, OpenClaw, and Antigravity. Load this skill whenever starting a non-trivial task, switching harnesses or pulling a handoff, recording a decision or user correction, or checking shared skills.
 ---
 
-# MetaRelay — Shared Skills & Memory Skill
+# MetaRelay — Shared Workspace Skill
 
-MetaRelay connects your local AI harnesses (Codex, Claude Code, OpenClaw, Antigravity) to one shared workspace. Always interact with shared skills, memory, and workflows through MetaRelay's MCP tools (`skill_*`, `memory_*`, `workflow_*`) — **never** read or write `~/metarelay/` via raw shell or filesystem tools.
+MetaRelay connects your local AI harnesses (Codex, Claude Code, OpenClaw, Antigravity) to one shared workspace. Always interact with shared skills, memory, workflows, and session relay through MetaRelay's MCP tools (`skill_*`, `memory_*`, `workflow_*`, `relay_*`) — **never** read or write `~/metarelay/` via raw shell or filesystem tools.
 
 ---
 
@@ -97,4 +97,16 @@ When asked to consolidate short-term memory:
 2. Call `memory_list()` to inspect existing long-term files so you merge rather than duplicate.
 3. Promote genuinely durable highlights into the proper long-term templates via `memory_write` (respecting `expectedRevision` when updating existing files).
 4. Discard ephemeral or obsolete lines.
-5. Call `memory_clear_short_term(expectedRevision)` — this archives a weekly backup to `.archive/` and resets `short-term.md` **only** if no new highlights were added mid-run. If it conflicts, re-read and preserve the newly appended lines.
+---
+
+## 7. Cross-Harness Session Relay (`relay_*`)
+
+Use Session Relay whenever continuing work started in another harness (Codex, Claude Code, OpenClaw, or Antigravity):
+
+1. **Pulling a Staged Handoff (`relay_pull`)**:
+   - When the user pastes a handoff prompt containing an ID (e.g. `hr_a1b2c3d4`), call `relay_pull(handoffId)` immediately to load the prepared context and workspace metadata (`title`, `cwd`, `content`).
+2. **Pulling Directly From Another Harness (`relay_list_sessions` + `relay_extract`)**:
+   - Call `relay_list_sessions(harness?, limit?)` to find the target session, then call `relay_extract(harness, sessionId?)`.
+3. **Oversize Raw Transcripts (`RAW_CONTEXT_TOO_LARGE`)**:
+   - MetaRelay never silently drops turns in raw mode and caps raw harness handoffs at 200,000 characters.
+   - If `relay_extract` returns `code: "RAW_CONTEXT_TOO_LARGE"`, inspect `readyHarnesses` in the error payload — pick a healthy harness/model or ask the user which one to compact with, then re-call `relay_extract` with `mode: "compact"`, `compactionHarness`, optional `compactionModel`, and `compactionEffort` (defaults to `"medium"`).

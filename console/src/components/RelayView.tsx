@@ -10,6 +10,7 @@ import {
   type NativeCompactionHarnessId,
   type RelayConfig,
   type RelayExtractResult,
+  type RelayHandoffSummary,
   type RelayHarness,
   type RelayMode,
   type RelaySessionSummary,
@@ -82,6 +83,20 @@ function formatCooldownRemaining(cooldownUntil: string | undefined, nowMs: numbe
   const m = Math.floor(remainingSec / 60);
   const s = remainingSec % 60;
   return m > 0 ? `${m}m ${String(s).padStart(2, "0")}s` : `${s}s`;
+}
+
+function formatHandoffPrompt(id: string): string {
+  return `Continue from MetaRelay handoff ${id} using the relay_pull MCP tool.`;
+}
+
+function formatExpiryRemaining(expiresAt: string): string {
+  const diffMs = Date.parse(expiresAt) - Date.now();
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return "Expired";
+  const mins = Math.ceil(diffMs / 60_000);
+  if (mins < 60) return `Expires in ${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `Expires in ${hrs}h ${remMins}m` : `Expires in ${hrs}h`;
 }
 
 function healthStatusLabel(status: HarnessHealthStatus): string {
@@ -170,6 +185,12 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
   const [extractResult, setExtractResult] = useState<RelayExtractResult | null>(null);
   const [outputTab, setOutputTab] = useState<"preview" | "raw">("preview");
 
+  // Staged handoffs
+  const [handoffs, setHandoffs] = useState<RelayHandoffSummary[]>([]);
+  const [staging, setStaging] = useState(false);
+  const [stagedHandoff, setStagedHandoff] = useState<{ id: string; prompt: string } | null>(null);
+  const [loadingHandoffId, setLoadingHandoffId] = useState<string | null>(null);
+
   const sessionKey = (s: RelaySessionSummary) => `${s.harness}:${s.sessionId}`;
 
   const applyHarnesses = useCallback((reports: HarnessHealthReport[]) => {
@@ -233,10 +254,11 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     let active = true;
     (async () => {
       try {
-        const [healthRes, cfgRes, sessRes] = await Promise.all([
+        const [healthRes, cfgRes, sessRes, handoffsRes] = await Promise.all([
           metaRelayApi.getRelayHarnesses(),
           metaRelayApi.getRelayConfig(),
           metaRelayApi.listRelaySessions({ harness: "all", limit: 150 }),
+          metaRelayApi.listRelayHandoffs().catch(() => ({ handoffs: [] as RelayHandoffSummary[] })),
         ]);
         if (!active) return;
         applyHarnesses(healthRes.harnesses);
@@ -244,6 +266,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         setKeepTurnsInput(String(cfgRes.relay.keepRecentTurns));
         setExtractMode(cfgRes.relay.mode);
         setSessions(sessRes.sessions);
+        setHandoffs(handoffsRes.handoffs);
         if (sessRes.sessions[0]) {
           setSelectedKey(`${sessRes.sessions[0].harness}:${sessRes.sessions[0].sessionId}`);
         }
@@ -509,6 +532,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     setSelectedKey(nextKey);
     setExtractError(null);
     setExtractResult(null);
+    setStagedHandoff(null);
   }
 
   function handleSelectCompactionHarness(report: HarnessHealthReport) {
@@ -517,6 +541,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     setCompactionModel("");
     setCompactionEffort("medium");
     setExtractError(null);
+    setStagedHandoff(null);
   }
 
   async function handleExtract() {
@@ -528,6 +553,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
 
     setExtracting(true);
     setExtractError(null);
+    setStagedHandoff(null);
     try {
       const result = await metaRelayApi.extractRelaySession({
         harness: selectedSession.harness,
@@ -573,6 +599,107 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     }
   }
 
+  async function refreshHandoffs() {
+    try {
+      const res = await metaRelayApi.listRelayHandoffs();
+      setHandoffs(res.handoffs);
+    } catch {
+      // ignore background list error
+    }
+  }
+
+  async function handleStageHandoff() {
+    if (!extractResult || rawBlocked || extracting) return;
+    setStaging(true);
+    try {
+      const res = await metaRelayApi.createRelayHandoff({
+        sourceHarness: extractResult.session.harness,
+        sessionId: extractResult.session.sessionId,
+        title: extractResult.session.title,
+        cwd: extractResult.session.cwd,
+        mode: extractResult.mode,
+        content: extractResult.content,
+        charCount: extractResult.charCount,
+        tokenCount: extractResult.tokenCount,
+        tokenCountExact: extractResult.tokenCountExact,
+        compactionHarness: extractResult.compactionHarness,
+        compactionModel: extractResult.compactionModel,
+        compactionEffort: extractResult.compactionEffort,
+      });
+      setStagedHandoff({ id: res.handoff.id, prompt: res.prompt });
+      const { content: _c, ...summary } = res.handoff;
+      setHandoffs((prev) => [summary, ...prev.filter((h) => h.id !== summary.id)]);
+      try {
+        await navigator.clipboard.writeText(res.prompt);
+        onToast(`Staged ${res.handoff.id} and copied MCP handoff prompt`);
+      } catch {
+        onToast(`Staged ${res.handoff.id}`);
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStaging(false);
+    }
+  }
+
+  async function handleLoadHandoff(id: string) {
+    setLoadingHandoffId(id);
+    try {
+      const res = await metaRelayApi.getRelayHandoff(id);
+      const h = res.handoff;
+      const matchingSession = sessions.find(
+        (s) => s.harness === h.sourceHarness && s.sessionId === h.sessionId,
+      );
+      if (matchingSession) {
+        setSelectedKey(sessionKey(matchingSession));
+      }
+      setExtractMode(h.mode);
+      setExtractResult({
+        session: matchingSession ?? {
+          harness: h.sourceHarness,
+          sessionId: h.sessionId,
+          title: h.title,
+          cwd: h.cwd,
+          filePath: "",
+          updatedAt: h.createdAt,
+          mtimeMs: Date.parse(h.createdAt) || Date.now(),
+          turnCount: 0,
+          sizeBytes: h.charCount,
+        },
+        mode: h.mode,
+        cached: false,
+        content: h.content,
+        turnCount: matchingSession?.turnCount ?? 0,
+        charCount: h.charCount,
+        tokenCount: h.tokenCount,
+        tokenCountExact: h.tokenCountExact,
+        exceedsRawCap: false,
+        maxRawChars: 200000,
+        compactionHarness: h.compactionHarness as NativeCompactionHarnessId | undefined,
+        compactionModel: h.compactionModel,
+        compactionEffort: h.compactionEffort,
+      });
+      setStagedHandoff({ id: h.id, prompt: res.prompt });
+      setExtractError(null);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : String(err));
+      void refreshHandoffs();
+    } finally {
+      setLoadingHandoffId(null);
+    }
+  }
+
+  async function handleDeleteHandoff(id: string) {
+    try {
+      await metaRelayApi.deleteRelayHandoff(id);
+      setHandoffs((prev) => prev.filter((h) => h.id !== id));
+      setStagedHandoff((prev) => (prev?.id === id ? null : prev));
+      onToast(`Removed staged handoff ${id}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   const cliCommand = selectedSession
     ? [
         "metarelay relay extract",
@@ -595,6 +722,13 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
 
   const rawBlocked = Boolean(
     extractResult && extractResult.mode === "raw" && extractResult.exceedsRawCap,
+  );
+
+  const canStage = Boolean(
+    extractResult &&
+      !rawBlocked &&
+      !extracting &&
+      extractResult.mode === extractMode,
   );
 
   const extractDisabled =
@@ -997,6 +1131,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                       onClick={() => {
                         setExtractMode("raw");
                         setExtractError(null);
+                        setStagedHandoff(null);
                       }}
                     >
                       Raw Verbatim
@@ -1008,6 +1143,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                       onClick={() => {
                         setExtractMode("compact");
                         setExtractError(null);
+                        setStagedHandoff(null);
                       }}
                     >
                       AI Compact
@@ -1284,6 +1420,18 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                       Copy Context
                     </button>
 
+                    {canStage && (
+                      <button
+                        type="button"
+                        className="button primary"
+                        disabled={staging}
+                        onClick={() => void handleStageHandoff()}
+                      >
+                        <Icon name="relay" />
+                        {staging ? "Staging…" : "Stage & Copy Handoff"}
+                      </button>
+                    )}
+
                     {extractResult?.cached && (
                       <span className="badge ws-badge-blue">
                         <Icon name="archive" />
@@ -1298,6 +1446,26 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                     </span>
                   )}
                 </div>
+                {stagedHandoff && canStage && (
+                  <div className="relay-handoff-ready" role="status">
+                    <div>
+                      <strong>Staged Handoff Ready</strong> <code>{stagedHandoff.id}</code> — Paste
+                      this in Codex, Claude Code, OpenClaw, or Antigravity:
+                      <div style={{ marginTop: 4 }}>
+                        <code>{stagedHandoff.prompt}</code>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => void copyText(stagedHandoff.prompt, "Handoff prompt")}
+                    >
+                      <Icon name="copy" />
+                      Copy Prompt
+                    </button>
+                  </div>
+                )}
+
                 {rawBlocked && extractResult && (
                   <div className="relay-oversize-banner" role="alert">
                     <div>
@@ -1445,6 +1613,102 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
           )}
         </section>
       </div>
+
+      {/* Staged Handoffs Panel */}
+      <section className="panel relay-handoffs-panel" aria-label="Staged Handoffs">
+        <header className="panel-head">
+          <div className="ws-inline">
+            <span className="ws-square">
+              <Icon name="relay" />
+            </span>
+            <div>
+              <h2>Staged Handoffs</h2>
+              <p>Saved context snapshots ready for any harness via MCP handoff ID</p>
+            </div>
+          </div>
+          <span className="count">{handoffs.length} staged</span>
+        </header>
+
+        <div className="ws-panel-body">
+          {handoffs.length === 0 ? (
+            <div className="empty" style={{ margin: 0 }}>
+              No staged context files yet. Finish extracting a raw context (≤ 200k) or running AI
+              Compact, then click <strong>Stage &amp; Copy Handoff</strong>.
+            </div>
+          ) : (
+            <div className="relay-handoffs-list">
+              {handoffs.map((h) => {
+                const isActive = stagedHandoff?.id === h.id;
+                const prompt = formatHandoffPrompt(h.id);
+                return (
+                  <div
+                    key={h.id}
+                    className={`relay-handoff-row ${isActive ? "is-active" : ""}`}
+                  >
+                    <div className="relay-handoff-main">
+                      <div className="ws-inline" style={{ gap: 6 }}>
+                        <code className="badge ws-badge-blue">{h.id}</code>
+                        <span className={`relay-harness-badge relay-harness--${h.sourceHarness}`}>
+                          {HARNESS_DISPLAY_NAMES[h.sourceHarness]}
+                        </span>
+                        <span className="badge">
+                          {h.mode === "raw" ? "Raw Verbatim" : "AI Compact"}
+                        </span>
+                        {h.compactionHarness && (
+                          <span className="ws-tag">
+                            via {h.compactionHarness}
+                            {h.compactionModel ? ` / ${h.compactionModel}` : ""}
+                            {h.compactionEffort ? ` (${formatEffortLabel(h.compactionEffort)})` : ""}
+                          </span>
+                        )}
+                      </div>
+                      <div className="relay-handoff-title">{h.title}</div>
+                      <div className="relay-handoff-meta">
+                        <span>{h.charCount.toLocaleString()} chars</span>
+                        <span>
+                          {h.tokenCountExact ? "" : "~"}
+                          {h.tokenCount.toLocaleString()} tokens
+                        </span>
+                        <span>{formatRelativeTime(h.createdAt)}</span>
+                        <span>{formatExpiryRemaining(h.expiresAt)}</span>
+                      </div>
+                    </div>
+
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="button"
+                        onClick={() => void copyText(prompt, `Prompt (${h.id})`)}
+                      >
+                        <Icon name="copy" />
+                        Copy Prompt
+                      </button>
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={loadingHandoffId === h.id}
+                        onClick={() => void handleLoadHandoff(h.id)}
+                      >
+                        <Icon name="eye" />
+                        {loadingHandoffId === h.id ? "Loading…" : "Load"}
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button danger"
+                        title={`Delete ${h.id}`}
+                        aria-label={`Delete handoff ${h.id}`}
+                        onClick={() => void handleDeleteHandoff(h.id)}
+                      >
+                        <Icon name="trash" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
     </section>
   );
 }

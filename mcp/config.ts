@@ -76,6 +76,7 @@ export interface MetaRelayConfig {
   oauthDir: string;
   workflowRunsDir: string;
   relayCacheDir: string;
+  relayHandoffsDir: string;
   harnessHealthFile: string;
   runtimeFile: string;
   host: string;
@@ -238,6 +239,7 @@ export function resolveConfig(overrides?: {
     oauthDir: path.join(stateDir, "oauth"),
     workflowRunsDir: path.join(stateDir, "workflow-runs"),
     relayCacheDir: path.join(stateDir, "relay-cache"),
+    relayHandoffsDir: path.join(stateDir, "relay-handoffs"),
     harnessHealthFile: path.join(stateDir, "harness-health.json"),
     runtimeFile: path.join(stateDir, "runtime.json"),
     host,

@@ -67,6 +67,21 @@ const RELAY_TOOLS: Tool[] = [
       required: ["harness"],
     },
   },
+  {
+    name: "relay_pull",
+    description:
+      "Pull a staged MetaRelay session handoff by its handoffId (e.g. hr_a1b2c3d4) so you can continue where another harness left off.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handoffId: {
+          type: "string",
+          description: "Staged handoff ID (hr_...) provided by the user.",
+        },
+      },
+      required: ["handoffId"],
+    },
+  },
 ];
 
 const TOOL_NAMES = new Set(RELAY_TOOLS.map((t) => t.name));
@@ -84,7 +99,7 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
     canHandle: (toolName) => TOOL_NAMES.has(toolName),
     getInstructions: () => {
       const cfg = service.getConfig();
-      return `Session Relay ready (default mode: ${cfg.mode}). Use relay_list_sessions + relay_extract(harness, sessionId?, mode?, compactionHarness?) to pick up a native Codex, Claude Code, OpenClaw, or Antigravity session seamlessly.`;
+      return `Session Relay ready (default mode: ${cfg.mode}). Use relay_pull(handoffId) to load a staged handoff, or relay_list_sessions + relay_extract(harness, sessionId?, mode?, compactionHarness?) to pull directly from Codex, Claude Code, OpenClaw, or Antigravity.`;
     },
     callTool: async (name, rawArgs) => {
       const args = rawArgs ?? {};
@@ -118,6 +133,21 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
               typeof args.compactionEffort === "string" ? args.compactionEffort : undefined,
           });
           return jsonResult(result);
+        }
+
+        if (name === "relay_pull") {
+          const handoffId = String(args.handoffId ?? "").trim();
+          if (!handoffId) {
+            return jsonResult({ error: "handoffId is required (e.g. hr_a1b2c3d4)." }, true);
+          }
+          const handoff = await service.handoffs.get(handoffId);
+          if (!handoff) {
+            return jsonResult(
+              { error: `Handoff "${handoffId}" was not found or has expired.` },
+              true,
+            );
+          }
+          return jsonResult(handoff);
         }
 
         return jsonResult({ error: `Unknown relay tool: ${name}` }, true);
