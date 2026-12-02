@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChatView } from "./components/ChatView";
 import { Icon } from "./components/Icons";
+import { MemoryView } from "./components/MemoryView";
+import { SkillsView } from "./components/SkillsView";
+import { WorkflowsView } from "./components/WorkflowsView";
 import {
   metaRelayApi,
   type HealthResponse,
@@ -9,7 +12,7 @@ import {
   type ServerSummary,
 } from "./lib/api";
 
-type PageKey = "proxy" | "memory" | "workflows" | "chat";
+type PageKey = "proxy" | "memory" | "skills" | "workflows" | "chat";
 type ThemePreference = "light" | "dark" | "system";
 
 const THEME_STORAGE_KEY = "metarelay.theme";
@@ -84,21 +87,6 @@ const STATUS_LABELS: Record<ServerSummary["runtime"]["status"], string> = {
   needs_auth: "Needs Auth",
   error: "Error",
   disabled: "Disabled",
-};
-
-const PREVIEWS: Record<Exclude<PageKey, "proxy" | "chat">, [string, string, string, string]> = {
-  memory: [
-    "Memory",
-    "Shared Markdown notes and decisions under ~/metarelay/memory.",
-    "decisions.md",
-    "## Workspace decisions\n\nUse the local proxy endpoint across harnesses.\nKeep stateful tools at concurrency 1.",
-  ],
-  workflows: [
-    "Workflows",
-    "Named reusable Markdown workflows shared across all harnesses.",
-    "secretary.md",
-    "Capture incoming notes → extract follow-ups → draft Friday review handoff.",
-  ],
 };
 
 function draftFromServer(summary: ServerSummary): FormDraft {
@@ -448,9 +436,11 @@ export function App() {
       ? "MCP Proxy"
       : page === "memory"
         ? "Memory"
-        : page === "workflows"
-          ? "Workflows"
-          : "Chat & Handoffs";
+        : page === "skills"
+          ? "Skills"
+          : page === "workflows"
+            ? "Workflows"
+            : "Chat & Handoffs";
 
   return (
     <div className="shell">
@@ -491,6 +481,14 @@ export function App() {
             >
               <Icon name="file" />
               Memory
+            </button>
+            <button
+              type="button"
+              aria-current={page === "skills" ? "page" : undefined}
+              onClick={() => setPage("skills")}
+            >
+              <Icon name="skills" />
+              Skills
             </button>
             <button
               type="button"
@@ -567,7 +565,13 @@ export function App() {
           <div className="page-enter" key={page}>
             {page === "chat" ? (
               <ChatView totalTools={totalTools} onOpenProxy={() => setPage("proxy")} />
-            ) : page === "proxy" ? (
+            ) : page === "memory" ? (
+              <MemoryView onToast={showToast} />
+            ) : page === "skills" ? (
+              <SkillsView onToast={showToast} />
+            ) : page === "workflows" ? (
+              <WorkflowsView onToast={showToast} />
+            ) : (
             <section>
               <div className="page-heading">
                 <div>
@@ -772,18 +776,6 @@ export function App() {
                   )}
                 </div>
               </section>
-            </section>
-          ) : (
-            <section>
-              <h1>{PREVIEWS[page][0]}</h1>
-              <div className="hint">{PREVIEWS[page][1]}</div>
-              <article className="preview-card">
-                <span className="badge">Next roadmap milestone</span>
-                <h2 style={{ marginTop: 8 }}>{PREVIEWS[page][2]}</h2>
-                <pre>
-                  <code>{PREVIEWS[page][3]}</code>
-                </pre>
-              </article>
             </section>
           )}
           </div>

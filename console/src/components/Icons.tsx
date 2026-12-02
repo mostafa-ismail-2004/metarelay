@@ -2,6 +2,7 @@ export type IconName =
   | "relay"
   | "server"
   | "file"
+  | "skills"
   | "flow"
   | "chat"
   | "copy"
@@ -16,13 +17,21 @@ export type IconName =
   | "key"
   | "sun"
   | "moon"
-  | "monitor";
+  | "monitor"
+  | "play"
+  | "clock"
+  | "archive"
+  | "user"
+  | "terminal"
+  | "check";
 
 const PATHS: Record<IconName, string> = {
   relay: '<path d="M4 17l5-10 6 10 5-10M4 17h4m8-10h4"/>',
   server:
     '<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/>',
   file: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
+  skills:
+    '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
   flow: '<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v9h9m0-15h6v6m0-6-9 9"/>',
   chat: '<path d="M4 5h16v11H9l-5 4zM8 9h8m-8 3h5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H4v12"/>',
@@ -38,6 +47,12 @@ const PATHS: Record<IconName, string> = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>',
   moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>',
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/>',
+  play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
+  terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
+  check: '<path d="m5 12 5 5L20 7"/>',
 };
 
 export function Icon({ name }: { name: IconName }) {
