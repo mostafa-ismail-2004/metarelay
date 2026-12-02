@@ -1822,6 +1822,49 @@ details[open] summary { margin-bottom: 12px; }
 .relay-output-stats strong {
   color: var(--ink);
 }
+.relay-token-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.relay-token-hint {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--amber-light);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
+  font: 700 10px/1 var(--mono);
+  cursor: help;
+}
+.relay-token-hint::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--toast-bg);
+  color: var(--toast-text);
+  border: 1px solid var(--toast-border);
+  box-shadow: var(--shadow);
+  font: 500 11.5px/1.35 var(--body);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+  z-index: 30;
+}
+.relay-token-hint:hover::after,
+.relay-token-hint:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
 .relay-cli-bar {
   width: 100%;
   display: flex;

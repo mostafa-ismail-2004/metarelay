@@ -263,6 +263,8 @@ export interface RelayExtractResult {
   content: string;
   turnCount: number;
   charCount: number;
+  tokenCount: number;
+  tokenCountExact: boolean;
   compactionHarness?: NativeCompactionHarnessId;
   compactionModel?: string;
 }

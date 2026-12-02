@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { countTokens } from "gpt-tokenizer/encoding/o200k_base";
 import {
   updateUserRelayConfig,
   type MetaRelayConfig,
@@ -44,8 +45,14 @@ export interface RelayExtractResult {
   content: string;
   turnCount: number;
   charCount: number;
+  tokenCount: number;
+  tokenCountExact: boolean;
   compactionHarness?: Exclude<RelayCompactionHarness, "auto">;
   compactionModel?: string;
+}
+
+function isExactGptTokenCount(harness: RelayHarness, model?: string): boolean {
+  return harness === "codex" || (typeof model === "string" && /\bgpt/i.test(model));
 }
 
 function formatTurnsMarkdown(turns: RelayTurn[]): string {
@@ -302,6 +309,8 @@ export class RelayService {
         content,
         turnCount: turns.length,
         charCount: content.length,
+        tokenCount: countTokens(content),
+        tokenCountExact: isExactGptTokenCount(session.harness, undefined),
       };
     }
 
@@ -331,6 +340,8 @@ export class RelayService {
         content,
         turnCount: turns.length,
         charCount: content.length,
+        tokenCount: countTokens(content),
+        tokenCountExact: isExactGptTokenCount(session.harness, chosenModel),
         compactionHarness: chosenHarness,
         ...(chosenModel ? { compactionModel: chosenModel } : {}),
       };
@@ -379,6 +390,8 @@ export class RelayService {
           content: cached.content,
           turnCount: turns.length,
           charCount: cached.content.length,
+          tokenCount: countTokens(cached.content),
+          tokenCountExact: isExactGptTokenCount(session.harness, chosenModel),
           compactionHarness: chosenHarness,
           ...(chosenModel ? { compactionModel: chosenModel } : {}),
         };
@@ -445,6 +458,8 @@ export class RelayService {
       content,
       turnCount: turns.length,
       charCount: content.length,
+      tokenCount: countTokens(content),
+      tokenCountExact: isExactGptTokenCount(session.harness, chosenModel),
       compactionHarness: chosenHarness,
       ...(chosenModel ? { compactionModel: chosenModel } : {}),
     };

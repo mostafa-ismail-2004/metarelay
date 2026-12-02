@@ -1109,13 +1109,23 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                     <span>
                       Turns: <strong>{extractResult ? extractResult.turnCount : "—"}</strong>
                     </span>
-                    <span>
-                      Est. Tokens:{" "}
+                    <span className="relay-token-stat">
+                      Tokens:{" "}
                       <strong>
                         {extractResult
-                          ? `~${Math.max(1, Math.round(extractResult.charCount / 4)).toLocaleString()}`
+                          ? `${extractResult.tokenCountExact ? "" : "~"}${extractResult.tokenCount.toLocaleString()}`
                           : "—"}
                       </strong>
+                      {extractResult && !extractResult.tokenCountExact && (
+                        <span
+                          className="relay-token-hint"
+                          data-tooltip="Token count may differ by 5–10% for non-GPT models."
+                          aria-label="Token count may differ by 5–10% for non-GPT models."
+                          tabIndex={0}
+                        >
+                          !
+                        </span>
+                      )}
                     </span>
                   </div>
 

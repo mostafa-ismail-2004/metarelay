@@ -240,8 +240,15 @@ test("Raw rendering respects safety cap & AI compaction caches output and keeps 
   const rawRes = await service.extract({ harness: "codex", mode: "raw" });
   assert.equal(rawRes.mode, "raw");
   assert.equal(rawRes.cached, false);
+  assert.ok(rawRes.tokenCount > 0);
+  assert.equal(rawRes.tokenCountExact, true);
   assert.match(rawRes.content, /Fix OAuth callback race in mcp\/oauth\.ts/);
   assert.match(rawRes.content, /check redirectUri host\/port mismatch/);
+
+  // Non-Codex / non-GPT source marks token count as estimate
+  const claudeRaw = await service.extract({ harness: "claude", mode: "raw" });
+  assert.ok(claudeRaw.tokenCount > 0);
+  assert.equal(claudeRaw.tokenCountExact, false);
 
   // Compact mode with mock AI executor + kept recent turns
   const compact1 = await service.extract({
