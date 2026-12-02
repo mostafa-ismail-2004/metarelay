@@ -3,7 +3,7 @@ import { Fragment, type ReactNode } from "react";
 function renderInline(text: string): ReactNode[] {
   const tokens: ReactNode[] = [];
   const regex =
-    /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(?<![a-zA-Z0-9])_[^_\s][^_]*_(?![a-zA-Z0-9]))/g;
+    /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(?<![a-zA-Z0-9_])_[^_\s][^_]*_(?![a-zA-Z0-9_]))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;

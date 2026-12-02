@@ -1256,7 +1256,13 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                       onClick={() => void handleExtract()}
                     >
                       <Icon name="zap" />
-                      {extracting ? "Extracting…" : "Extract Context"}
+                      {extracting
+                        ? extractMode === "compact"
+                          ? "Compacting…"
+                          : "Extracting…"
+                        : extractMode === "compact"
+                          ? "Compact Context"
+                          : "Extract Context"}
                     </button>
 
                     <button
