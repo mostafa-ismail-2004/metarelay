@@ -126,10 +126,8 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
   const [savedConfig, setSavedConfig] = useState<RelayConfig>({
     mode: "raw",
     keepRecentTurns: 4,
-    maxRawChars: 48000,
   });
   const [keepTurnsInput, setKeepTurnsInput] = useState("4");
-  const [maxCharsInput, setMaxCharsInput] = useState("48000");
   const [savingConfig, setSavingConfig] = useState(false);
 
   const [harnesses, setHarnesses] = useState<HarnessHealthReport[]>([]);
@@ -226,7 +224,6 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         applyHarnesses(healthRes.harnesses);
         setSavedConfig(cfgRes.relay);
         setKeepTurnsInput(String(cfgRes.relay.keepRecentTurns));
-        setMaxCharsInput(String(cfgRes.relay.maxRawChars));
         setExtractMode(cfgRes.relay.mode);
         setSessions(sessRes.sessions);
         if (sessRes.sessions[0]) {
@@ -267,15 +264,8 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
       ? "Enter an integer between 0 and 20"
       : null;
 
-  const parsedMaxChars = Number(maxCharsInput.trim());
-  const maxCharsError =
-    !Number.isInteger(parsedMaxChars) || parsedMaxChars < 2000 || parsedMaxChars > 500000
-      ? "Enter an integer between 2000 and 500000"
-      : null;
-
   const prefsDirty =
-    keepTurnsInput.trim() !== String(savedConfig.keepRecentTurns) ||
-    maxCharsInput.trim() !== String(savedConfig.maxRawChars);
+    keepTurnsInput.trim() !== String(savedConfig.keepRecentTurns);
 
   async function handleModeToggle(nextMode: RelayMode) {
     setExtractMode(nextMode);
@@ -295,16 +285,14 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
   }
 
   async function handleSaveNumericPrefs() {
-    if (keepTurnsError || maxCharsError || !prefsDirty) return;
+    if (keepTurnsError || !prefsDirty) return;
     setSavingConfig(true);
     try {
       const res = await metaRelayApi.updateRelayConfig({
         keepRecentTurns: parsedKeepTurns,
-        maxRawChars: parsedMaxChars,
       });
       setSavedConfig(res.relay);
       setKeepTurnsInput(String(res.relay.keepRecentTurns));
-      setMaxCharsInput(String(res.relay.maxRawChars));
       onToast("Saved relay preferences");
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err));
@@ -413,6 +401,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         harness: selectedSession.harness,
         sessionId: selectedSession.sessionId,
         mode: extractMode,
+        ...(extractMode === "raw" ? { allowOversizePreview: true } : {}),
         ...(extractMode === "compact" && selectedReadyHarness
           ? {
               compactionHarness: selectedReadyHarness.id,
@@ -422,9 +411,11 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
       });
       setExtractResult(result);
       onToast(
-        result.cached
-          ? "Loaded cached compacted context"
-          : `Extracted ${result.turnCount} turns (${result.charCount.toLocaleString()} chars)`,
+        result.mode === "raw" && result.exceedsRawCap
+          ? `Extracted ${result.turnCount} turns — compact required before copying`
+          : result.cached
+            ? "Loaded cached compacted context"
+            : `Extracted ${result.turnCount} turns (${result.charCount.toLocaleString()} chars)`,
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -465,6 +456,10 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         .filter(Boolean)
         .join(" ")
     : "metarelay relay list";
+
+  const rawBlocked = Boolean(
+    extractResult && extractResult.mode === "raw" && extractResult.exceedsRawCap,
+  );
 
   const extractDisabled =
     !selectedSession ||
@@ -532,10 +527,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
             </span>
           </div>
           <strong>{savedConfig.mode === "raw" ? "Raw Verbatim" : "AI Compact"}</strong>
-          <small>
-            Keep {savedConfig.keepRecentTurns} turns ·{" "}
-            {Math.round(savedConfig.maxRawChars / 1000)}k max chars
-          </small>
+          <small>Keep {savedConfig.keepRecentTurns} recent turns</small>
         </div>
 
         <div className="metric">
@@ -602,38 +594,23 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
               </div>
             </div>
 
-            <div className="relay-form-2">
-              <label className="field">
-                Keep Recent Turns
-                <input
-                  type="number"
-                  min={0}
-                  max={20}
-                  step={1}
-                  value={keepTurnsInput}
-                  onChange={(e) => setKeepTurnsInput(e.target.value)}
-                />
-                {keepTurnsError && <span className="error-text">{keepTurnsError}</span>}
-              </label>
-
-              <label className="field">
-                Max Raw Chars
-                <input
-                  type="number"
-                  min={2000}
-                  max={500000}
-                  step={1000}
-                  value={maxCharsInput}
-                  onChange={(e) => setMaxCharsInput(e.target.value)}
-                />
-                {maxCharsError && <span className="error-text">{maxCharsError}</span>}
-              </label>
-            </div>
+            <label className="field">
+              Keep Recent Turns
+              <input
+                type="number"
+                min={0}
+                max={20}
+                step={1}
+                value={keepTurnsInput}
+                onChange={(e) => setKeepTurnsInput(e.target.value)}
+              />
+              {keepTurnsError && <span className="error-text">{keepTurnsError}</span>}
+            </label>
 
             <div className="relay-prefs-footer">
               <div className="ws-inline">
                 {prefsDirty ? (
-                  <span className="badge ws-badge-amber">Unsaved numeric edits</span>
+                  <span className="badge ws-badge-amber">Unsaved edits</span>
                 ) : (
                   <span className="hint" style={{ marginTop: 0 }}>
                     Saved automatically
@@ -643,7 +620,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
               <button
                 type="button"
                 className="button primary"
-                disabled={savingConfig || !prefsDirty || !!keepTurnsError || !!maxCharsError}
+                disabled={savingConfig || !prefsDirty || !!keepTurnsError}
                 onClick={() => void handleSaveNumericPrefs()}
               >
                 <Icon name="save" />
@@ -1007,9 +984,16 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                     <button
                       type="button"
                       className="button"
-                      disabled={!extractResult}
+                      disabled={!extractResult || rawBlocked}
+                      title={
+                        rawBlocked
+                          ? `Context exceeds ${extractResult?.maxRawChars.toLocaleString()} chars — compact it first`
+                          : "Copy extracted context"
+                      }
                       onClick={() =>
-                        extractResult && void copyText(extractResult.content, "Extracted context")
+                        extractResult &&
+                        !rawBlocked &&
+                        void copyText(extractResult.content, "Extracted context")
                       }
                     >
                       <Icon name="copy" />
@@ -1030,6 +1014,31 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                     </span>
                   )}
                 </div>
+                {rawBlocked && extractResult && (
+                  <div className="relay-oversize-banner" role="alert">
+                    <div>
+                      <strong>Too large for raw handoff:</strong>{" "}
+                      {extractResult.charCount.toLocaleString()} chars (
+                      {extractResult.tokenCountExact ? "" : "~"}
+                      {extractResult.tokenCount.toLocaleString()} tokens) exceeds the{" "}
+                      {extractResult.maxRawChars.toLocaleString()}-character limit. Compact it
+                      with AI first.
+                    </div>
+                    {extractMode !== "compact" && (
+                      <button
+                        type="button"
+                        className="button"
+                        onClick={() => {
+                          setExtractMode("compact");
+                          setExtractError(null);
+                        }}
+                      >
+                        <Icon name="zap" />
+                        Switch to AI Compact
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Output Viewer */}

@@ -241,7 +241,6 @@ export interface HarnessHealthReport {
 export interface RelayConfig {
   mode: RelayMode;
   keepRecentTurns: number;
-  maxRawChars: number;
 }
 
 export interface RelaySessionSummary {
@@ -265,6 +264,8 @@ export interface RelayExtractResult {
   charCount: number;
   tokenCount: number;
   tokenCountExact: boolean;
+  exceedsRawCap: boolean;
+  maxRawChars: number;
   compactionHarness?: NativeCompactionHarnessId;
   compactionModel?: string;
 }
@@ -533,6 +534,7 @@ export const metaRelayApi = {
     compactionHarness?: NativeCompactionHarnessId;
     compactionModel?: string;
     keepRecentTurns?: number;
+    allowOversizePreview?: boolean;
   }) =>
     jsonFetch<RelayExtractResult>("/api/relay/extract", {
       method: "POST",

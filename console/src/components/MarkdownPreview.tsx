@@ -2,7 +2,8 @@ import { Fragment, type ReactNode } from "react";
 
 function renderInline(text: string): ReactNode[] {
   const tokens: ReactNode[] = [];
-  const regex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const regex =
+    /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(?<![a-zA-Z0-9])_[^_\s][^_]*_(?![a-zA-Z0-9]))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
@@ -16,6 +17,11 @@ function renderInline(text: string): ReactNode[] {
       tokens.push(<code key={key++}>{token.slice(1, -1)}</code>);
     } else if (token.startsWith("**") && token.endsWith("**")) {
       tokens.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
+    } else if (
+      (token.startsWith("*") && token.endsWith("*")) ||
+      (token.startsWith("_") && token.endsWith("_"))
+    ) {
+      tokens.push(<em key={key++}>{token.slice(1, -1)}</em>);
     }
     lastIndex = regex.lastIndex;
   }
@@ -39,6 +45,7 @@ export function MarkdownPreview({
   let codeLines: string[] | null = null;
   let listType: "ul" | "ol" | null = null;
   let listItems: ReactNode[] = [];
+  let quoteLines: string[] = [];
 
   const flushList = () => {
     if (!listType) return;
@@ -51,9 +58,22 @@ export function MarkdownPreview({
     listItems = [];
   };
 
+  const flushQuote = () => {
+    if (quoteLines.length === 0) return;
+    blocks.push(
+      <blockquote key={key++}>
+        {quoteLines.map((q, idx) => (
+          <p key={idx}>{renderInline(q)}</p>
+        ))}
+      </blockquote>,
+    );
+    quoteLines = [];
+  };
+
   for (const line of lines) {
     if (line.startsWith("```")) {
       flushList();
+      flushQuote();
       if (codeLines === null) {
         codeLines = [];
       } else {
@@ -67,6 +87,22 @@ export function MarkdownPreview({
       codeLines.push(line);
       continue;
     }
+
+    if (/^\s*(?:-{3,}|\*{3,})\s*$/.test(line)) {
+      flushList();
+      flushQuote();
+      blocks.push(<hr key={key++} />);
+      continue;
+    }
+
+    const quoteMatch = line.match(/^>\s?(.*)$/);
+    if (quoteMatch) {
+      flushList();
+      quoteLines.push(quoteMatch[1]);
+      continue;
+    }
+
+    flushQuote();
 
     const bullet = line.match(/^\s*(?:([-*])|(\d+\.))\s+(.+)$/);
     if (bullet) {
@@ -101,6 +137,7 @@ export function MarkdownPreview({
     }
   }
 
+  flushQuote();
   flushList();
   if (codeLines !== null) {
     blocks.push(<pre key={key++}>{codeLines.join("\n")}</pre>);

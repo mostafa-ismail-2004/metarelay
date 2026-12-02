@@ -1,7 +1,7 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { RELAY_COMPACTION_HARNESSES, RELAY_MODES, type RelayCompactionHarness, type RelayMode } from "../mcp/config.js";
 import type { BuiltInToolProvider } from "../mcp/proxy-server.js";
-import type { RelayService } from "./compactor.js";
+import { RawContextTooLargeError, type RelayService } from "./compactor.js";
 import { RELAY_HARNESSES, normalizeRelayHarness } from "./extractors.js";
 
 const RELAY_TOOLS: Tool[] = [
@@ -111,6 +111,20 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
 
         return jsonResult({ error: `Unknown relay tool: ${name}` }, true);
       } catch (err) {
+        if (err instanceof RawContextTooLargeError) {
+          return jsonResult(
+            {
+              code: err.code,
+              error: err.message,
+              charCount: err.charCount,
+              tokenCount: err.tokenCount,
+              tokenCountExact: err.tokenCountExact,
+              maxRawChars: err.maxRawChars,
+              readyHarnesses: err.readyHarnesses,
+            },
+            true,
+          );
+        }
         return jsonResult(
           { error: err instanceof Error ? err.message : String(err) },
           true,

@@ -16,10 +16,11 @@ export const RELAY_COMPACTION_HARNESSES = [
 ] as const;
 export type RelayCompactionHarness = (typeof RELAY_COMPACTION_HARNESSES)[number];
 
+export const MAX_RAW_RELAY_CHARS = 200_000;
+
 export interface RelayConfig {
   mode: RelayMode;
   keepRecentTurns: number;
-  maxRawChars: number;
 }
 
 const configFileSchema = z.object({
@@ -54,7 +55,7 @@ const configFileSchema = z.object({
     .object({
       mode: z.enum(RELAY_MODES).optional(),
       keepRecentTurns: z.number().int().min(0).max(20).optional(),
-      maxRawChars: z.number().int().min(2000).max(500_000).optional(),
+      maxRawChars: z.number().optional(),
     })
     .optional(),
 });
@@ -221,7 +222,6 @@ export function resolveConfig(overrides?: {
     mode: relayMode,
     keepRecentTurns:
       userYaml.relay?.keepRecentTurns ?? baseYaml.relay?.keepRecentTurns ?? 4,
-    maxRawChars: userYaml.relay?.maxRawChars ?? baseYaml.relay?.maxRawChars ?? 48_000,
   };
 
   return {
@@ -262,13 +262,14 @@ export async function updateUserRelayConfig(
   currentDefaults?: RelayConfig,
 ): Promise<RelayConfig> {
   const existing = readYamlConfig(userConfigFile);
+  const existingRelay = { ...(existing.relay ?? {}) };
+  delete existingRelay.maxRawChars;
   const nextRelayRaw = {
-    ...(existing.relay ?? {}),
+    ...existingRelay,
     ...(patch.mode !== undefined ? { mode: patch.mode } : {}),
     ...(patch.keepRecentTurns !== undefined
       ? { keepRecentTurns: patch.keepRecentTurns }
       : {}),
-    ...(patch.maxRawChars !== undefined ? { maxRawChars: patch.maxRawChars } : {}),
   };
 
   const nextDoc = configFileSchema.parse({
@@ -284,11 +285,9 @@ export async function updateUserRelayConfig(
   const fallback = currentDefaults ?? {
     mode: "raw",
     keepRecentTurns: 4,
-    maxRawChars: 48_000,
   };
   return {
     mode: nextDoc.relay?.mode ?? fallback.mode,
     keepRecentTurns: nextDoc.relay?.keepRecentTurns ?? fallback.keepRecentTurns,
-    maxRawChars: nextDoc.relay?.maxRawChars ?? fallback.maxRawChars,
   };
 }

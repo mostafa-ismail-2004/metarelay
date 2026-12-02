@@ -8,6 +8,8 @@ import { runCli } from "../../cli/commands/index.js";
 import { resolveConfig, updateUserRelayConfig } from "../../mcp/config.js";
 import { createMetaRelayDaemon } from "../../mcp/server.js";
 import {
+  MAX_RAW_RELAY_CHARS,
+  RawContextTooLargeError,
   RelayService,
   buildCompactionInvocation,
   renderRawRelay,
@@ -277,10 +279,13 @@ test("Raw rendering respects safety cap & AI compaction caches output and keeps 
   assert.equal(execCalls, 1);
   assert.equal(compact2.content, compact1.content);
 
-  // Verify raw cap helper trims middle cleanly
+  // Lossless raw helper keeps all turns intact without omission
   const { session, turns } = await extractSessionTurns("codex", undefined, roots);
-  const capped = renderRawRelay(session, turns, 360);
-  assert.ok(capped.length <= 360);
+  const fullRaw = renderRawRelay(session, turns);
+  assert.doesNotMatch(fullRaw, /intermediate turn\(s\) omitted/i);
+  for (const t of turns) {
+    assert.ok(fullRaw.includes(t.text));
+  }
 
   // Verify invocation builders for all compaction harnesses
   assert.deepEqual(
@@ -506,4 +511,151 @@ test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harne
   nowMs += 16 * 60_000;
   const expired = await health.probeAll();
   assert.equal(expired.find((h) => h.id === "agy")?.status, "ready");
+});
+
+test("Oversize raw session (>200k chars) blocks handoff with ready harnesses, allows preview, and compacts cleanly", async () => {
+  const tmp = await makeTempDir();
+  const homeDir = path.join(tmp, "home");
+  const roots = await seedMockHarnessSessions(tmp);
+
+  const bigClaudeFile = path.join(
+    roots.claude!,
+    "-repo-big",
+    "claude-big-001.jsonl",
+  );
+  await fs.mkdir(path.dirname(bigClaudeFile), { recursive: true });
+  const bigChunk = "Implement relay session compaction and verify token count behavior across harnesses. ".repeat(150);
+  const lines = [
+    JSON.stringify({
+      type: "ai-title",
+      aiTitle: "Large Claude Session",
+      sessionId: "claude-big-001",
+    }),
+  ];
+  for (let i = 0; i < 22; i++) {
+    lines.push(
+      JSON.stringify({
+        type: i % 2 === 0 ? "user" : "assistant",
+        sessionId: "claude-big-001",
+        cwd: "/repo/big",
+        message: {
+          role: i % 2 === 0 ? "user" : "assistant",
+          content: `Turn ${i}: ${bigChunk}`,
+        },
+      }),
+    );
+  }
+  await fs.writeFile(bigClaudeFile, lines.join("\n") + "\n", "utf8");
+
+  const daemon = await createMetaRelayDaemon({
+    homeDir,
+    port: 0,
+    watchRegistry: false,
+    serveConsole: false,
+    syncHarnesses: false,
+    relayRoots: roots,
+    relayProbeRunner: mockAllReadyProbe,
+    relayExecutor: async () => ({
+      exitCode: 0,
+      output: "## Goal\nCompacted large session cleanly.",
+    }),
+  });
+
+  const baseUrl = await daemon.start();
+  const client = new Client({ name: "relay-big-client", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
+
+  try {
+    // 1. Default raw extraction throws RawContextTooLargeError with ready harnesses
+    const config = resolveConfig({ homeDir });
+    const service = new RelayService({
+      config,
+      roots,
+      probeRunner: mockAllReadyProbe,
+      executor: async () => ({
+        exitCode: 0,
+        output: "## Goal\nCompacted large session cleanly.",
+      }),
+    });
+
+    await assert.rejects(
+      () =>
+        service.extract({
+          harness: "claude",
+          sessionId: "claude-big-001",
+          mode: "raw",
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof RawContextTooLargeError);
+        assert.equal(err.code, "RAW_CONTEXT_TOO_LARGE");
+        assert.ok(err.charCount > MAX_RAW_RELAY_CHARS);
+        assert.ok(err.tokenCount > 0);
+        assert.equal(err.tokenCountExact, false);
+        assert.equal(err.readyHarnesses.length, 3);
+        return true;
+      },
+    );
+
+    // 2. Preview extraction (`enforceRawCap: false`) returns full lossless text + exceedsRawCap: true
+    const preview = await service.extract({
+      harness: "claude",
+      sessionId: "claude-big-001",
+      mode: "raw",
+      enforceRawCap: false,
+    });
+    assert.equal(preview.exceedsRawCap, true);
+    assert.ok(preview.charCount > MAX_RAW_RELAY_CHARS);
+    assert.match(preview.content, /Turn 0:/);
+    assert.match(preview.content, /Turn 21:/);
+
+    // 3. MCP call returns structured RAW_CONTEXT_TOO_LARGE + readyHarnesses, then compacting succeeds
+    await client.connect(transport);
+    const mcpErrRes = await client.callTool({
+      name: "relay_extract",
+      arguments: {
+        harness: "claude",
+        sessionId: "claude-big-001",
+        mode: "raw",
+      },
+    });
+    assert.equal(mcpErrRes.isError, true);
+    const errPayload = JSON.parse(
+      (mcpErrRes.content[0] as { text: string }).text,
+    ) as {
+      code: string;
+      charCount: number;
+      maxRawChars: number;
+      readyHarnesses: Array<{ id: string }>;
+    };
+    assert.equal(errPayload.code, "RAW_CONTEXT_TOO_LARGE");
+    assert.equal(errPayload.maxRawChars, MAX_RAW_RELAY_CHARS);
+    assert.ok(errPayload.charCount > MAX_RAW_RELAY_CHARS);
+    assert.ok(errPayload.readyHarnesses.some((h) => h.id === "codex"));
+
+    const compacted = await client.callTool({
+      name: "relay_extract",
+      arguments: {
+        harness: "claude",
+        sessionId: "claude-big-001",
+        mode: "compact",
+        compactionHarness: "codex",
+      },
+    });
+    assert.notEqual(compacted.isError, true);
+    const compactPayload = JSON.parse(
+      (compacted.content[0] as { text: string }).text,
+    ) as {
+      mode: string;
+      exceedsRawCap: boolean;
+      charCount: number;
+      tokenCount: number;
+    };
+    assert.equal(compactPayload.mode, "compact");
+    assert.equal(compactPayload.exceedsRawCap, false);
+    assert.ok(compactPayload.charCount < MAX_RAW_RELAY_CHARS);
+    assert.ok(compactPayload.tokenCount > 0);
+  } finally {
+    await transport.close();
+    await daemon.stop();
+  }
 });

@@ -6,7 +6,7 @@ import {
   type RelayCompactionHarness,
   type RelayMode,
 } from "../mcp/config.js";
-import type { RelayService } from "./compactor.js";
+import { RawContextTooLargeError, type RelayService } from "./compactor.js";
 import { normalizeRelayHarness } from "./extractors.js";
 import {
   NATIVE_COMPACTION_HARNESSES,
@@ -14,6 +14,20 @@ import {
 } from "./health.js";
 
 function handleRelayError(err: unknown): { status: number; body: Record<string, unknown> } {
+  if (err instanceof RawContextTooLargeError) {
+    return {
+      status: 413,
+      body: {
+        code: err.code,
+        error: err.message,
+        charCount: err.charCount,
+        tokenCount: err.tokenCount,
+        tokenCountExact: err.tokenCountExact,
+        maxRawChars: err.maxRawChars,
+        readyHarnesses: err.readyHarnesses,
+      },
+    };
+  }
   if (err instanceof ZodError) {
     return {
       status: 400,
@@ -72,9 +86,6 @@ export function mountRelayApi(app: FastifyInstance, service: RelayService): void
       }
       if (b.keepRecentTurns !== undefined) {
         patch.keepRecentTurns = Number(b.keepRecentTurns);
-      }
-      if (b.maxRawChars !== undefined) {
-        patch.maxRawChars = Number(b.maxRawChars);
       }
       const relay = await service.updateConfig(patch);
       return reply.send({ relay });
@@ -138,6 +149,7 @@ export function mountRelayApi(app: FastifyInstance, service: RelayService): void
           typeof b.compactionModel === "string" ? b.compactionModel : undefined,
         keepRecentTurns:
           typeof b.keepRecentTurns === "number" ? b.keepRecentTurns : undefined,
+        enforceRawCap: b.allowOversizePreview === true ? false : true,
       });
       return reply.send(result);
     } catch (err) {

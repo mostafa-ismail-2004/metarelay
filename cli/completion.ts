@@ -164,7 +164,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   "workflows:logs": ["--run", "--limit", "--json", "--help"],
   "relay:list": ["--harness", "--limit", "--json", "--help"],
   "relay:extract": ["--raw", "--compact", "--compaction-harness", "--model", "--keep-turns", "--json", "--help"],
-  "relay:config": ["get", "set", "--mode", "--keep-turns", "--max-chars", "--json", "--help"],
+  "relay:config": ["get", "set", "--mode", "--keep-turns", "--json", "--help"],
   "relay:harnesses": ["--json", "--help"],
   completion: ["--help"],
 };

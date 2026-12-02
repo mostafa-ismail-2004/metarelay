@@ -4,12 +4,15 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { countTokens } from "gpt-tokenizer/encoding/o200k_base";
 import {
+  MAX_RAW_RELAY_CHARS,
   updateUserRelayConfig,
   type MetaRelayConfig,
   type RelayCompactionHarness,
   type RelayConfig,
   type RelayMode,
 } from "../mcp/config.js";
+
+export { MAX_RAW_RELAY_CHARS };
 import {
   extractSessionTurns,
   listNativeSessions,
@@ -47,8 +50,45 @@ export interface RelayExtractResult {
   charCount: number;
   tokenCount: number;
   tokenCountExact: boolean;
+  exceedsRawCap: boolean;
+  maxRawChars: number;
   compactionHarness?: Exclude<RelayCompactionHarness, "auto">;
   compactionModel?: string;
+}
+
+export interface ReadyCompactionHarnessInfo {
+  id: NativeCompactionHarnessId;
+  label: string;
+  provider: string;
+  models: string[];
+}
+
+export class RawContextTooLargeError extends Error {
+  readonly code = "RAW_CONTEXT_TOO_LARGE";
+  readonly charCount: number;
+  readonly tokenCount: number;
+  readonly tokenCountExact: boolean;
+  readonly maxRawChars: number;
+  readonly readyHarnesses: ReadyCompactionHarnessInfo[];
+
+  constructor(params: {
+    charCount: number;
+    tokenCount: number;
+    tokenCountExact: boolean;
+    maxRawChars: number;
+    readyHarnesses: ReadyCompactionHarnessInfo[];
+  }) {
+    const tokenLabel = `${params.tokenCountExact ? "" : "~"}${params.tokenCount.toLocaleString()} tokens`;
+    super(
+      `Session exceeds the ${params.maxRawChars.toLocaleString()}-character raw limit (${params.charCount.toLocaleString()} chars / ${tokenLabel}) and must be compacted first. Choose one of the ready compaction harnesses below (or ask the user which one to use) and call relay_extract with mode: "compact", compactionHarness, and optional compactionModel.`,
+    );
+    this.name = "RawContextTooLargeError";
+    this.charCount = params.charCount;
+    this.tokenCount = params.tokenCount;
+    this.tokenCountExact = params.tokenCountExact;
+    this.maxRawChars = params.maxRawChars;
+    this.readyHarnesses = params.readyHarnesses;
+  }
 }
 
 function isExactGptTokenCount(harness: RelayHarness, model?: string): boolean {
@@ -76,47 +116,18 @@ function formatSessionHeader(session: RelaySessionSummary, modeLabel: string): s
 }
 
 /**
- * Formats extracted conversation turns verbatim, preserving the opening goal and newest turns
- * if total length exceeds `maxRawChars`.
+ * Formats all extracted conversation turns verbatim without dropping or truncating turns.
  */
 export function renderRawRelay(
   session: RelaySessionSummary,
   turns: RelayTurn[],
-  maxRawChars = 48_000,
 ): string {
   const header = formatSessionHeader(session, "Raw Verbatim");
   if (turns.length === 0) {
     return `${header}\n\n_(No user or assistant turns recorded in this session.)_`;
   }
 
-  const fullBody = formatTurnsMarkdown(turns);
-  const full = `${header}\n\n${fullBody}`;
-  if (full.length <= maxRawChars) {
-    return full;
-  }
-
-  const firstTurnBlock = `**${turns[0].role === "user" ? "User" : "Assistant"}:**\n${turns[0].text}`;
-  const budget = Math.max(1_000, maxRawChars - header.length - firstTurnBlock.length - 160);
-  const tailBlocks: string[] = [];
-  let used = 0;
-
-  for (let i = turns.length - 1; i >= 1; i--) {
-    const block = `**${turns[i].role === "user" ? "User" : "Assistant"}:**\n${turns[i].text}`;
-    if (used + block.length + 7 > budget && tailBlocks.length > 0) {
-      break;
-    }
-    tailBlocks.unshift(block);
-    used += block.length + 7;
-  }
-
-  const omittedCount = Math.max(0, turns.length - 1 - tailBlocks.length);
-  const middle =
-    omittedCount > 0
-      ? `\n\n> _[${omittedCount} intermediate turn(s) omitted to stay within maxRawChars=${maxRawChars}]_\n\n`
-      : "\n\n---\n\n";
-
-  const combined = `${header}\n\n${firstTurnBlock}${middle}${tailBlocks.join("\n\n---\n\n")}`;
-  return combined.length <= maxRawChars ? combined : combined.slice(0, maxRawChars);
+  return `${header}\n\n${formatTurnsMarkdown(turns)}`;
 }
 
 export function buildCompactionInvocation(params: {
@@ -292,6 +303,7 @@ export class RelayService {
     compactionModel?: string;
     keepRecentTurns?: number;
     timeoutMs?: number;
+    enforceRawCap?: boolean;
   }): Promise<RelayExtractResult> {
     const mode = opts.mode ?? this.config.relay.mode;
     const { session, turns } = await extractSessionTurns(
@@ -301,16 +313,42 @@ export class RelayService {
     );
 
     if (mode === "raw") {
-      const content = renderRawRelay(session, turns, this.config.relay.maxRawChars);
+      const content = renderRawRelay(session, turns);
+      const charCount = content.length;
+      const tokenCount = countTokens(content);
+      const tokenCountExact = isExactGptTokenCount(session.harness, undefined);
+      const exceedsRawCap = charCount > MAX_RAW_RELAY_CHARS;
+
+      if (exceedsRawCap && opts.enforceRawCap !== false) {
+        const reports = await this.health.probeAll();
+        const readyHarnesses: ReadyCompactionHarnessInfo[] = reports
+          .filter((r) => r.status === "ready")
+          .map((r) => ({
+            id: r.id,
+            label: r.label,
+            provider: r.provider,
+            models: r.models,
+          }));
+        throw new RawContextTooLargeError({
+          charCount,
+          tokenCount,
+          tokenCountExact,
+          maxRawChars: MAX_RAW_RELAY_CHARS,
+          readyHarnesses,
+        });
+      }
+
       return {
         session,
         mode: "raw",
         cached: false,
         content,
         turnCount: turns.length,
-        charCount: content.length,
-        tokenCount: countTokens(content),
-        tokenCountExact: isExactGptTokenCount(session.harness, undefined),
+        charCount,
+        tokenCount,
+        tokenCountExact,
+        exceedsRawCap,
+        maxRawChars: MAX_RAW_RELAY_CHARS,
       };
     }
 
@@ -342,6 +380,8 @@ export class RelayService {
         charCount: content.length,
         tokenCount: countTokens(content),
         tokenCountExact: isExactGptTokenCount(session.harness, chosenModel),
+        exceedsRawCap: false,
+        maxRawChars: MAX_RAW_RELAY_CHARS,
         compactionHarness: chosenHarness,
         ...(chosenModel ? { compactionModel: chosenModel } : {}),
       };
@@ -392,6 +432,8 @@ export class RelayService {
           charCount: cached.content.length,
           tokenCount: countTokens(cached.content),
           tokenCountExact: isExactGptTokenCount(session.harness, chosenModel),
+          exceedsRawCap: false,
+          maxRawChars: MAX_RAW_RELAY_CHARS,
           compactionHarness: chosenHarness,
           ...(chosenModel ? { compactionModel: chosenModel } : {}),
         };
@@ -460,6 +502,8 @@ export class RelayService {
       charCount: content.length,
       tokenCount: countTokens(content),
       tokenCountExact: isExactGptTokenCount(session.harness, chosenModel),
+      exceedsRawCap: false,
+      maxRawChars: MAX_RAW_RELAY_CHARS,
       compactionHarness: chosenHarness,
       ...(chosenModel ? { compactionModel: chosenModel } : {}),
     };

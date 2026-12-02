@@ -352,9 +352,9 @@ const HELP_TREE: Record<string, HelpEntry> = {
   },
   "relay:config": {
     usage:
-      "metarelay relay config [get | set --mode <raw|compact> --keep-turns <n> --max-chars <n>] [--json]",
+      "metarelay relay config [get | set --mode <raw|compact> --keep-turns <n>] [--json]",
     summary:
-      "Read or persist your default Session Relay preferences (raw vs compact, kept recent turns, raw cap).",
+      "Read or persist your default Session Relay preferences (raw vs compact, kept recent turns).",
   },
 };
 

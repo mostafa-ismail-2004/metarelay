@@ -6,7 +6,7 @@ import {
   type RelayCompactionHarness,
   type RelayMode,
 } from "../../mcp/config.js";
-import { RelayService } from "../../relay/compactor.js";
+import { RawContextTooLargeError, RelayService } from "../../relay/compactor.js";
 import { normalizeRelayHarness } from "../../relay/extractors.js";
 import type { CliIo } from "../client.js";
 
@@ -120,23 +120,57 @@ export async function runRelayCommand(
       return 1;
     }
 
-    const result = await service.extract({
-      harness,
-      sessionId,
-      mode,
-      compactionHarness,
-      compactionModel: parsed.values.model,
-      keepRecentTurns: parsed.values["keep-turns"]
-        ? Number(parsed.values["keep-turns"])
-        : undefined,
-    });
+    try {
+      const result = await service.extract({
+        harness,
+        sessionId,
+        mode,
+        compactionHarness,
+        compactionModel: parsed.values.model,
+        keepRecentTurns: parsed.values["keep-turns"]
+          ? Number(parsed.values["keep-turns"])
+          : undefined,
+      });
 
-    if (parsed.values.json) {
-      io.stdout(JSON.stringify(result, null, 2) + "\n");
+      if (parsed.values.json) {
+        io.stdout(JSON.stringify(result, null, 2) + "\n");
+        return 0;
+      }
+      io.stdout(result.content + "\n");
       return 0;
+    } catch (err) {
+      if (err instanceof RawContextTooLargeError) {
+        if (parsed.values.json) {
+          io.stdout(
+            JSON.stringify(
+              {
+                code: err.code,
+                error: err.message,
+                charCount: err.charCount,
+                tokenCount: err.tokenCount,
+                tokenCountExact: err.tokenCountExact,
+                maxRawChars: err.maxRawChars,
+                readyHarnesses: err.readyHarnesses,
+              },
+              null,
+              2,
+            ) + "\n",
+          );
+          return 1;
+        }
+        const tokenLabel = `${err.tokenCountExact ? "" : "~"}${err.tokenCount.toLocaleString()} tokens`;
+        const readyIds =
+          err.readyHarnesses.map((h) => h.id).join(", ") || "none";
+        const exampleId = err.readyHarnesses[0]?.id ?? "<codex|claude|agy>";
+        io.stderr(
+          `Session is ${err.charCount.toLocaleString()} chars (${tokenLabel}), exceeding the ${err.maxRawChars.toLocaleString()}-char raw handoff limit.\n` +
+            `Compact it first using an available harness (${readyIds}):\n` +
+            `  metarelay relay extract ${harness}${sessionId ? ` ${sessionId}` : ""} --compact --compaction-harness ${exampleId}\n`,
+        );
+        return 1;
+      }
+      throw err;
     }
-    io.stdout(result.content + "\n");
-    return 0;
   }
 
   if (sub === "config") {
@@ -149,7 +183,6 @@ export async function runRelayCommand(
       options: {
         mode: { type: "string" },
         "keep-turns": { type: "string" },
-        "max-chars": { type: "string" },
         json: { type: "boolean", default: false },
       },
       allowPositionals: false,
@@ -157,8 +190,7 @@ export async function runRelayCommand(
 
     const hasPatch =
       parsed.values.mode !== undefined ||
-      parsed.values["keep-turns"] !== undefined ||
-      parsed.values["max-chars"] !== undefined;
+      parsed.values["keep-turns"] !== undefined;
 
     if (action === "set" || hasPatch) {
       if (
@@ -176,9 +208,6 @@ export async function runRelayCommand(
         ...(parsed.values["keep-turns"] !== undefined
           ? { keepRecentTurns: Number(parsed.values["keep-turns"]) }
           : {}),
-        ...(parsed.values["max-chars"] !== undefined
-          ? { maxRawChars: Number(parsed.values["max-chars"]) }
-          : {}),
       });
 
       if (parsed.values.json) {
@@ -187,7 +216,7 @@ export async function runRelayCommand(
       }
       io.stdout(
         `Saved relay preferences to ${config.userConfigFile}:\n` +
-          `  mode=${updated.mode} keepRecentTurns=${updated.keepRecentTurns} maxRawChars=${updated.maxRawChars}\n`,
+          `  mode=${updated.mode} keepRecentTurns=${updated.keepRecentTurns}\n`,
       );
       return 0;
     }
@@ -200,8 +229,7 @@ export async function runRelayCommand(
     io.stdout(
       `Relay preferences:\n` +
         `  mode:            ${current.mode}\n` +
-        `  keepRecentTurns: ${current.keepRecentTurns}\n` +
-        `  maxRawChars:     ${current.maxRawChars}\n`,
+        `  keepRecentTurns: ${current.keepRecentTurns}\n`,
     );
     return 0;
   }
