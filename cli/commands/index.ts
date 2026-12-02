@@ -21,6 +21,7 @@ import {
 import { runStartCommand, runStatusCommand, runSyncCommand } from "./daemon.js";
 import { runMcpCommand } from "./mcp.js";
 import { runMemoryCommand } from "./memory.js";
+import { runRelayCommand } from "./relay.js";
 import { runSkillsCommand } from "./skills.js";
 import { runWorkflowsCommand } from "./workflows.js";
 
@@ -147,6 +148,8 @@ async function dispatchCli(argv: string[], io: CliIo): Promise<number> {
       return runSkillsCommand(rest, { config, io });
     case "workflows":
       return runWorkflowsCommand(rest, { config, io });
+    case "relay":
+      return runRelayCommand(rest, { config, io });
     default:
       io.stderr(`Unknown command "${cmd}". Run "metarelay --help" for usage.\n`);
       return 1;

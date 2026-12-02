@@ -15,6 +15,7 @@
     "cli/**/*.ts",
     "mcp/**/*.ts",
     "memory/**/*.ts",
+    "relay/**/*.ts",
     "workflows/**/*.ts",
     "skills/**/*.ts"
   ],

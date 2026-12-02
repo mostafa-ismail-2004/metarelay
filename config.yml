@@ -21,3 +21,15 @@ harnesses:
 workflows:
   # Default harness used when a scheduled or manual workflow specifies `harness: auto`
   defaultHarness: codex
+
+relay:
+  # Default cross-harness context relay mode: "raw" (verbatim) or "compact" (AI-compacted)
+  mode: raw
+  # Harness used for AI compaction when mode is "compact": auto | codex | claude | openclaw | agy
+  compactionHarness: auto
+  # Optional model override for AI compaction (empty uses harness default)
+  compactionModel: ""
+  # Recent turns kept verbatim after the compacted brief in "compact" mode
+  keepRecentTurns: 4
+  # Safety cap in characters for "raw" mode verbatim extraction
+  maxRawChars: 48000

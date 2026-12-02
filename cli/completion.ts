@@ -9,6 +9,7 @@ export const TOP_LEVEL_COMMANDS = [
   "memory",
   "skills",
   "workflows",
+  "relay",
   "completion",
   "help",
 ] as const;
@@ -56,6 +57,12 @@ export const WORKFLOWS_SUBCOMMANDS = [
   "sync-schedules",
   "run",
   "logs",
+] as const;
+
+export const RELAY_SUBCOMMANDS = [
+  "list",
+  "extract",
+  "config",
 ] as const;
 
 export const SUPPORTED_SHELLS: readonly SupportedShell[] = [
@@ -154,6 +161,9 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   "workflows:sync-schedules": ["--json", "--help"],
   "workflows:run": ["--harness", "--model", "--trigger", "--dry-run", "--json", "--help"],
   "workflows:logs": ["--run", "--limit", "--json", "--help"],
+  "relay:list": ["--harness", "--limit", "--json", "--help"],
+  "relay:extract": ["--raw", "--compact", "--compaction-harness", "--model", "--keep-turns", "--json", "--help"],
+  "relay:config": ["get", "set", "--mode", "--harness", "--model", "--keep-turns", "--max-chars", "--json", "--help"],
   completion: ["--help"],
 };
 
@@ -198,8 +208,18 @@ export async function completeArgs(
   if (prev === "--type") {
     return filterPrefix(["profile", "decision", "lesson", "project", "review", "note"], current);
   }
-  if (prev === "--harness") {
+  if (prev === "--harness" || prev === "--compaction-harness") {
+    if (beforeCurrent[0] === "relay") {
+      const choices =
+        beforeCurrent[1] === "list"
+          ? ["all", "codex", "claude", "openclaw", "antigravity", "agy"]
+          : ["auto", "codex", "claude", "openclaw", "agy"];
+      return filterPrefix(choices, current);
+    }
     return filterPrefix(["auto", "codex", "claude", "openclaw"], current);
+  }
+  if (prev === "--mode") {
+    return filterPrefix(["raw", "compact"], current);
   }
 
   // Position 0: top-level command
@@ -214,6 +234,17 @@ export async function completeArgs(
       return filterPrefix(SUPPORTED_SHELLS, current);
     }
     return filterPrefix(COMMAND_FLAGS.completion, current);
+  }
+
+  if (cmd === "relay") {
+    if (beforeCurrent.length === 1 && !current.startsWith("-")) {
+      return filterPrefix(RELAY_SUBCOMMANDS, current);
+    }
+    const sub = beforeCurrent[1];
+    if (sub === "extract" && beforeCurrent.length === 2 && !current.startsWith("-")) {
+      return filterPrefix(["codex", "claude", "openclaw", "antigravity", "agy"], current);
+    }
+    return filterPrefix(COMMAND_FLAGS[`relay:${sub}`] ?? ["--help"], current);
   }
 
   if (cmd === "workflows") {

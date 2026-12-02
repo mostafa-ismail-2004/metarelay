@@ -1,0 +1,125 @@
+import type { FastifyInstance } from "fastify";
+import { ZodError } from "zod";
+import {
+  RELAY_COMPACTION_HARNESSES,
+  RELAY_MODES,
+  type RelayCompactionHarness,
+  type RelayMode,
+} from "../mcp/config.js";
+import type { RelayService } from "./compactor.js";
+import { normalizeRelayHarness } from "./extractors.js";
+
+function handleRelayError(err: unknown): { status: number; body: Record<string, unknown> } {
+  if (err instanceof ZodError) {
+    return {
+      status: 400,
+      body: {
+        error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "),
+      },
+    };
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/not found|no native sessions/i.test(msg)) {
+    return { status: 404, body: { error: msg } };
+  }
+  if (/unknown harness|expected|invalid|required/i.test(msg)) {
+    return { status: 400, body: { error: msg } };
+  }
+  return { status: 500, body: { error: msg } };
+}
+
+export function mountRelayApi(app: FastifyInstance, service: RelayService): void {
+  app.get("/api/relay/config", async () => ({
+    relay: service.getConfig(),
+  }));
+
+  app.put("/api/relay/config", async (req, reply) => {
+    try {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const patch: Record<string, unknown> = {};
+      if (b.mode !== undefined) {
+        if (typeof b.mode !== "string" || !(RELAY_MODES as readonly string[]).includes(b.mode)) {
+          return reply.status(400).send({ error: `Invalid mode "${String(b.mode)}". Expected raw | compact.` });
+        }
+        patch.mode = b.mode as RelayMode;
+      }
+      if (b.compactionHarness !== undefined) {
+        if (
+          typeof b.compactionHarness !== "string" ||
+          !(RELAY_COMPACTION_HARNESSES as readonly string[]).includes(b.compactionHarness)
+        ) {
+          return reply
+            .status(400)
+            .send({ error: `Invalid compactionHarness "${String(b.compactionHarness)}".` });
+        }
+        patch.compactionHarness = b.compactionHarness as RelayCompactionHarness;
+      }
+      if (b.compactionModel !== undefined) {
+        patch.compactionModel = String(b.compactionModel);
+      }
+      if (b.keepRecentTurns !== undefined) {
+        patch.keepRecentTurns = Number(b.keepRecentTurns);
+      }
+      if (b.maxRawChars !== undefined) {
+        patch.maxRawChars = Number(b.maxRawChars);
+      }
+      const relay = await service.updateConfig(patch);
+      return reply.send({ relay });
+    } catch (err) {
+      const { status, body } = handleRelayError(err);
+      return reply.status(status).send(body);
+    }
+  });
+
+  app.get<{ Querystring: { harness?: string; limit?: string } }>(
+    "/api/relay/sessions",
+    async (req, reply) => {
+      try {
+        const rawHarness = req.query.harness?.trim().toLowerCase();
+        const harness =
+          !rawHarness || rawHarness === "all"
+            ? "all"
+            : normalizeRelayHarness(rawHarness);
+        const limit = req.query.limit ? Number(req.query.limit) : undefined;
+        const sessions = await service.listSessions({ harness, limit });
+        return reply.send({ sessions });
+      } catch (err) {
+        const { status, body } = handleRelayError(err);
+        return reply.status(status).send(body);
+      }
+    },
+  );
+
+  app.post("/api/relay/extract", async (req, reply) => {
+    try {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const harness = normalizeRelayHarness(String(b.harness ?? ""));
+      const mode =
+        b.mode === undefined
+          ? undefined
+          : b.mode === "raw" || b.mode === "compact"
+            ? (b.mode as RelayMode)
+            : (() => {
+                throw new Error(`Invalid mode "${String(b.mode)}". Expected raw | compact.`);
+              })();
+
+      const result = await service.extract({
+        harness,
+        sessionId: typeof b.sessionId === "string" && b.sessionId.trim() ? b.sessionId : undefined,
+        mode,
+        compactionHarness:
+          typeof b.compactionHarness === "string"
+            ? (b.compactionHarness as RelayCompactionHarness)
+            : undefined,
+        compactionModel:
+          typeof b.compactionModel === "string" ? b.compactionModel : undefined,
+        keepRecentTurns:
+          typeof b.keepRecentTurns === "number" ? b.keepRecentTurns : undefined,
+      });
+      return reply.send(result);
+    } catch (err) {
+      const { status, body } = handleRelayError(err);
+      return reply.status(status).send(body);
+    }
+  });
+}

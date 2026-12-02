@@ -18,6 +18,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "  memory         Manage 2-tier shared Markdown memory (short-term + long-term)",
       "  skills         Manage Progressive Disclosure shared skills",
       "  workflows      Manage reusable Markdown workflows, OS cron schedules, and run history",
+      "  relay          Extract & compact native sessions across Codex, Claude, OpenClaw, and Antigravity",
       "  completion     Print shell tab-completion script (bash|zsh|fish|powershell)",
       "  help           Show help for any command (or pass --help / -h anywhere)",
     ],
@@ -314,6 +315,39 @@ const HELP_TREE: Record<string, HelpEntry> = {
   "workflows:logs": {
     usage: "metarelay workflows logs <name> [--run <runId>] [--limit <n>] [--json]",
     summary: "List recent runs for a workflow or inspect a specific run's full output log.",
+  },
+
+  relay: {
+    usage: "metarelay relay <list|extract|config> [options]",
+    summary:
+      "Inspect, extract, and optionally AI-compact native sessions across Codex, Claude Code, OpenClaw, and Antigravity.",
+    details: [
+      "Subcommands:",
+      "  list                      List recent native sessions across local harnesses",
+      "  extract <harness> [id]    Extract verbatim or AI-compacted context from a session",
+      "  config [get|set]          View or save persisted relay preferences in ~/metarelay/config.yml",
+    ],
+    examples: [
+      "metarelay relay list",
+      "metarelay relay extract codex --compact",
+      "metarelay relay config set --mode compact --harness claude --model sonnet",
+    ],
+  },
+  "relay:list": {
+    usage: "metarelay relay list [--harness <all|codex|claude|openclaw|antigravity|agy>] [--limit <n>] [--json]",
+    summary: "List native sessions stored locally by your installed harnesses (newest first).",
+  },
+  "relay:extract": {
+    usage:
+      "metarelay relay extract <harness> [sessionId] [--raw | --compact] [--compaction-harness <h>] [--model <id>] [--keep-turns <n>] [--json]",
+    summary:
+      "Extract conversation context from a native session using saved mode preference unless overridden.",
+  },
+  "relay:config": {
+    usage:
+      "metarelay relay config [get | set --mode <raw|compact> --harness <auto|codex|claude|openclaw|agy> --model <id> --keep-turns <n> --max-chars <n>] [--json]",
+    summary:
+      "Read or persist your default Session Relay preferences (raw vs compact, AI compaction harness/model).",
   },
 };
 

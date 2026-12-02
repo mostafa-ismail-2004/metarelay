@@ -16,6 +16,10 @@ import { WorkflowHistoryStore } from "../workflows/history.js";
 import { createWorkflowsMcpProvider } from "../workflows/mcp-provider.js";
 import { WorkflowRunner } from "../workflows/runner.js";
 import { WorkflowStore } from "../workflows/store.js";
+import { mountRelayApi } from "../relay/api.js";
+import { RelayService, type RelayExecutor } from "../relay/compactor.js";
+import type { RelaySessionRoots } from "../relay/extractors.js";
+import { createRelayMcpProvider } from "../relay/mcp-provider.js";
 import { mountManagementApi } from "./api.js";
 import { resolveConfig, type MetaRelayConfig } from "./config.js";
 import {
@@ -41,6 +45,7 @@ export interface MetaRelayDaemon {
   workflows: WorkflowStore;
   workflowHistory: WorkflowHistoryStore;
   workflowRunner: WorkflowRunner;
+  relay: RelayService;
   start(): Promise<string>;
   stop(): Promise<void>;
 }
@@ -85,6 +90,8 @@ export async function createMetaRelayDaemon(options?: {
   watchRegistry?: boolean;
   serveConsole?: boolean;
   syncHarnesses?: boolean;
+  relayRoots?: RelaySessionRoots;
+  relayExecutor?: RelayExecutor;
 }): Promise<MetaRelayDaemon> {
   const config = resolveConfig({
     ...options,
@@ -103,9 +110,15 @@ export async function createMetaRelayDaemon(options?: {
   const workflows = new WorkflowStore(config.workflowsDir);
   const workflowHistory = new WorkflowHistoryStore(config.workflowRunsDir);
   const workflowRunner = new WorkflowRunner(workflows, workflowHistory);
+  const relay = new RelayService({
+    config,
+    roots: options?.relayRoots,
+    executor: options?.relayExecutor,
+  });
   proxy.registerBuiltInProvider(createMemoryMcpProvider(memory));
   proxy.registerBuiltInProvider(createSkillsMcpProvider(skills));
   proxy.registerBuiltInProvider(createWorkflowsMcpProvider(workflows, workflowHistory));
+  proxy.registerBuiltInProvider(createRelayMcpProvider(relay));
   const instanceId = crypto.randomUUID();
   let lastHarnessSync: HarnessSyncResult[] = [];
 
@@ -122,6 +135,7 @@ export async function createMetaRelayDaemon(options?: {
     runner: workflowRunner,
     defaultHarness: config.defaultWorkflowHarness,
   });
+  mountRelayApi(app, relay);
   mountManagementApi(app, {
     config,
     instanceId,
@@ -163,6 +177,7 @@ export async function createMetaRelayDaemon(options?: {
     workflows,
     workflowHistory,
     workflowRunner,
+    relay,
     async start(): Promise<string> {
       if (started) return config.baseUrl;
       const address = await app.listen({ host: config.host, port: config.port });
