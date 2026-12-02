@@ -318,7 +318,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
   },
 
   relay: {
-    usage: "metarelay relay <list|extract|config> [options]",
+    usage: "metarelay relay <list|extract|config|harnesses> [options]",
     summary:
       "Inspect, extract, and optionally AI-compact native sessions across Codex, Claude Code, OpenClaw, and Antigravity.",
     details: [
@@ -326,12 +326,19 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "  list                      List recent native sessions across local harnesses",
       "  extract <harness> [id]    Extract verbatim or AI-compacted context from a session",
       "  config [get|set]          View or save persisted relay preferences in ~/metarelay/config.yml",
+      "  harnesses                 Probe native-provider CLIs (codex, claude, agy) for auth/quota readiness",
     ],
     examples: [
       "metarelay relay list",
-      "metarelay relay extract codex --compact",
-      "metarelay relay config set --mode compact --harness claude --model sonnet",
+      "metarelay relay harnesses",
+      "metarelay relay extract codex --compact --compaction-harness claude",
+      "metarelay relay config set --mode compact",
     ],
+  },
+  "relay:harnesses": {
+    usage: "metarelay relay harnesses [--json]",
+    summary:
+      "Probe installed native-provider harnesses (codex, claude, agy), auth status, available models, and quota cooldowns.",
   },
   "relay:list": {
     usage: "metarelay relay list [--harness <all|codex|claude|openclaw|antigravity|agy>] [--limit <n>] [--json]",
@@ -345,9 +352,9 @@ const HELP_TREE: Record<string, HelpEntry> = {
   },
   "relay:config": {
     usage:
-      "metarelay relay config [get | set --mode <raw|compact> --harness <auto|codex|claude|openclaw|agy> --model <id> --keep-turns <n> --max-chars <n>] [--json]",
+      "metarelay relay config [get | set --mode <raw|compact> --keep-turns <n> --max-chars <n>] [--json]",
     summary:
-      "Read or persist your default Session Relay preferences (raw vs compact, AI compaction harness/model).",
+      "Read or persist your default Session Relay preferences (raw vs compact, kept recent turns, raw cap).",
   },
 };
 

@@ -19,7 +19,26 @@ export async function runRelayCommand(
   const [sub, ...rest] = args;
 
   if (!sub || sub === "--help" || sub === "-h") {
-    io.stdout("Usage: metarelay relay <list|extract|config> [options]\n");
+    io.stdout("Usage: metarelay relay <list|extract|config|harnesses> [options]\n");
+    return 0;
+  }
+
+  if (sub === "harnesses") {
+    const parsed = parseArgs({
+      args: rest,
+      options: { json: { type: "boolean", default: false } },
+      allowPositionals: false,
+    });
+    const harnesses = await service.getHarnessHealth();
+    if (parsed.values.json) {
+      io.stdout(JSON.stringify({ harnesses }, null, 2) + "\n");
+      return 0;
+    }
+    for (const h of harnesses) {
+      const detail = h.reason ? ` — ${h.reason}` : "";
+      const hint = h.fixHint ? ` (${h.fixHint})` : "";
+      io.stdout(`${h.id.padEnd(8)} ${h.status.padEnd(16)} [${h.provider}]${detail}${hint}\n`);
+    }
     return 0;
   }
 
@@ -129,8 +148,6 @@ export async function runRelayCommand(
       args: flags,
       options: {
         mode: { type: "string" },
-        harness: { type: "string" },
-        model: { type: "string" },
         "keep-turns": { type: "string" },
         "max-chars": { type: "string" },
         json: { type: "boolean", default: false },
@@ -140,8 +157,6 @@ export async function runRelayCommand(
 
     const hasPatch =
       parsed.values.mode !== undefined ||
-      parsed.values.harness !== undefined ||
-      parsed.values.model !== undefined ||
       parsed.values["keep-turns"] !== undefined ||
       parsed.values["max-chars"] !== undefined;
 
@@ -155,26 +170,9 @@ export async function runRelayCommand(
         );
         return 1;
       }
-      if (
-        parsed.values.harness !== undefined &&
-        !(RELAY_COMPACTION_HARNESSES as readonly string[]).includes(
-          parsed.values.harness,
-        )
-      ) {
-        io.stderr(
-          `Invalid --harness "${parsed.values.harness}". Expected one of: ${RELAY_COMPACTION_HARNESSES.join(", ")}\n`,
-        );
-        return 1;
-      }
 
       const updated = await service.updateConfig({
         ...(parsed.values.mode ? { mode: parsed.values.mode as RelayMode } : {}),
-        ...(parsed.values.harness
-          ? { compactionHarness: parsed.values.harness as RelayCompactionHarness }
-          : {}),
-        ...(parsed.values.model !== undefined
-          ? { compactionModel: parsed.values.model }
-          : {}),
         ...(parsed.values["keep-turns"] !== undefined
           ? { keepRecentTurns: Number(parsed.values["keep-turns"]) }
           : {}),
@@ -189,9 +187,7 @@ export async function runRelayCommand(
       }
       io.stdout(
         `Saved relay preferences to ${config.userConfigFile}:\n` +
-          `  mode=${updated.mode} compactionHarness=${updated.compactionHarness}` +
-          ` model=${updated.compactionModel || "(default)"} keepRecentTurns=${updated.keepRecentTurns}` +
-          ` maxRawChars=${updated.maxRawChars}\n`,
+          `  mode=${updated.mode} keepRecentTurns=${updated.keepRecentTurns} maxRawChars=${updated.maxRawChars}\n`,
       );
       return 0;
     }
@@ -203,11 +199,9 @@ export async function runRelayCommand(
     }
     io.stdout(
       `Relay preferences:\n` +
-        `  mode:              ${current.mode}\n` +
-        `  compactionHarness: ${current.compactionHarness}\n` +
-        `  compactionModel:   ${current.compactionModel || "(default)"}\n` +
-        `  keepRecentTurns:   ${current.keepRecentTurns}\n` +
-        `  maxRawChars:       ${current.maxRawChars}\n`,
+        `  mode:            ${current.mode}\n` +
+        `  keepRecentTurns: ${current.keepRecentTurns}\n` +
+        `  maxRawChars:     ${current.maxRawChars}\n`,
     );
     return 0;
   }

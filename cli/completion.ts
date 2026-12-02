@@ -63,6 +63,7 @@ export const RELAY_SUBCOMMANDS = [
   "list",
   "extract",
   "config",
+  "harnesses",
 ] as const;
 
 export const SUPPORTED_SHELLS: readonly SupportedShell[] = [
@@ -163,7 +164,8 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   "workflows:logs": ["--run", "--limit", "--json", "--help"],
   "relay:list": ["--harness", "--limit", "--json", "--help"],
   "relay:extract": ["--raw", "--compact", "--compaction-harness", "--model", "--keep-turns", "--json", "--help"],
-  "relay:config": ["get", "set", "--mode", "--harness", "--model", "--keep-turns", "--max-chars", "--json", "--help"],
+  "relay:config": ["get", "set", "--mode", "--keep-turns", "--max-chars", "--json", "--help"],
+  "relay:harnesses": ["--json", "--help"],
   completion: ["--help"],
 };
 
@@ -213,7 +215,7 @@ export async function completeArgs(
       const choices =
         beforeCurrent[1] === "list"
           ? ["all", "codex", "claude", "openclaw", "antigravity", "agy"]
-          : ["auto", "codex", "claude", "openclaw", "agy"];
+          : ["codex", "claude", "agy"];
       return filterPrefix(choices, current);
     }
     return filterPrefix(["auto", "codex", "claude", "openclaw"], current);

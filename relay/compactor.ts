@@ -17,9 +17,16 @@ import {
   type RelaySessionSummary,
   type RelayTurn,
 } from "./extractors.js";
+import {
+  HarnessHealthTracker,
+  classifyHarnessFailure,
+  type HarnessHealthReport,
+  type NativeCompactionHarnessId,
+  type ProbeRunner,
+} from "./health.js";
 
 export interface CompactionInvocation {
-  harness: Exclude<RelayCompactionHarness, "auto">;
+  harness: NativeCompactionHarnessId;
   command: string;
   args: string[];
   stdin?: string;
@@ -106,7 +113,7 @@ export function renderRawRelay(
 }
 
 export function buildCompactionInvocation(params: {
-  harness: Exclude<RelayCompactionHarness, "auto">;
+  harness: NativeCompactionHarnessId;
   model?: string;
   prompt: string;
 }): CompactionInvocation {
@@ -129,20 +136,11 @@ export function buildCompactionInvocation(params: {
     return { harness: "claude", command: "claude", args, stdin: params.prompt };
   }
 
-  if (params.harness === "agy") {
-    const args = ["-p"];
-    if (model) {
-      args.push("--model", model);
-    }
-    return { harness: "agy", command: "agy", args, stdin: params.prompt };
-  }
-
-  const args = ["agent", "--local"];
+  const args = ["-p"];
   if (model) {
     args.push("--model", model);
   }
-  args.push("-m", params.prompt);
-  return { harness: "openclaw", command: "openclaw", args };
+  return { harness: "agy", command: "agy", args, stdin: params.prompt };
 }
 
 async function defaultRelayExecutor(
@@ -225,15 +223,24 @@ export class RelayService {
   private readonly config: MetaRelayConfig;
   private readonly roots?: RelaySessionRoots;
   private readonly executor: RelayExecutor;
+  readonly health: HarnessHealthTracker;
 
   constructor(options: {
     config: MetaRelayConfig;
     roots?: RelaySessionRoots;
     executor?: RelayExecutor;
+    health?: HarnessHealthTracker;
+    probeRunner?: ProbeRunner;
   }) {
     this.config = options.config;
     this.roots = options.roots;
     this.executor = options.executor ?? defaultRelayExecutor;
+    this.health =
+      options.health ??
+      new HarnessHealthTracker({
+        stateFile: options.config.harnessHealthFile,
+        runner: options.probeRunner,
+      });
   }
 
   getConfig(): RelayConfig {
@@ -250,6 +257,15 @@ export class RelayService {
     return { ...updated };
   }
 
+  async getHarnessHealth(): Promise<HarnessHealthReport[]> {
+    return this.health.probeAll();
+  }
+
+  async resetHarnessHealth(id: NativeCompactionHarnessId): Promise<HarnessHealthReport[]> {
+    await this.health.clearCooldown(id);
+    return this.health.probeAll();
+  }
+
   async listSessions(opts?: {
     harness?: RelayHarness | "all";
     limit?: number;
@@ -259,14 +275,6 @@ export class RelayService {
       limit: opts?.limit,
       roots: this.roots,
     });
-  }
-
-  resolveCompactionHarness(
-    override?: RelayCompactionHarness,
-  ): Exclude<RelayCompactionHarness, "auto"> {
-    const requested = override ?? this.config.relay.compactionHarness;
-    if (requested !== "auto") return requested;
-    return this.config.defaultWorkflowHarness;
   }
 
   async extract(opts: {
@@ -297,12 +305,18 @@ export class RelayService {
       };
     }
 
+    const chosenHarness = opts.compactionHarness;
+    if (!chosenHarness) {
+      throw new Error(
+        'Compact mode requires selecting an explicit ready native harness ("codex", "claude", or "agy").',
+      );
+    }
+
     const keepRecent = Math.max(
       0,
       opts.keepRecentTurns ?? this.config.relay.keepRecentTurns,
     );
-    const resolvedHarness = this.resolveCompactionHarness(opts.compactionHarness);
-    const model = (opts.compactionModel ?? this.config.relay.compactionModel).trim();
+    const chosenModel = (opts.compactionModel ?? "").trim();
 
     if (turns.length <= keepRecent) {
       const header = formatSessionHeader(session, "Compacted — Short Session");
@@ -317,10 +331,25 @@ export class RelayService {
         content,
         turnCount: turns.length,
         charCount: content.length,
-        compactionHarness: resolvedHarness,
-        ...(model ? { compactionModel: model } : {}),
+        compactionHarness: chosenHarness,
+        ...(chosenModel ? { compactionModel: chosenModel } : {}),
       };
     }
+
+    const reports = await this.health.probeAll();
+    const report = reports.find((r) => r.id === chosenHarness);
+    if (!report || report.status !== "ready") {
+      const reason = report?.reason ?? "Unavailable";
+      const hint = report?.fixHint ? ` (${report.fixHint})` : "";
+      throw new Error(
+        `Compaction harness "${chosenHarness}" is ${report?.status ?? "unavailable"}: ${reason}${hint}`,
+      );
+    }
+
+    const splitIndex = Math.max(0, turns.length - keepRecent);
+    const olderTurns = turns.slice(0, splitIndex);
+    const recentTurns = turns.slice(splitIndex);
+    const prompt = buildCompactionPrompt(session, olderTurns);
 
     const cacheKey = crypto
       .createHash("sha256")
@@ -329,8 +358,8 @@ export class RelayService {
           harness: session.harness,
           sessionId: session.sessionId,
           mtimeMs: session.mtimeMs,
-          compactionHarness: resolvedHarness,
-          model,
+          compactionHarness: chosenHarness,
+          model: chosenModel,
           keepRecent,
           turnCount: turns.length,
         }),
@@ -350,41 +379,45 @@ export class RelayService {
           content: cached.content,
           turnCount: turns.length,
           charCount: cached.content.length,
-          compactionHarness: resolvedHarness,
-          ...(model ? { compactionModel: model } : {}),
+          compactionHarness: chosenHarness,
+          ...(chosenModel ? { compactionModel: chosenModel } : {}),
         };
       }
     } catch {
       // Cache miss
     }
 
-    const splitIndex = Math.max(0, turns.length - keepRecent);
-    const olderTurns = turns.slice(0, splitIndex);
-    const recentTurns = turns.slice(splitIndex);
-
-    const prompt = buildCompactionPrompt(session, olderTurns);
     const invocation = buildCompactionInvocation({
-      harness: resolvedHarness,
-      model: model || undefined,
+      harness: chosenHarness,
+      model: chosenModel || undefined,
       prompt,
     });
 
-    const result = await this.executor(invocation, opts.timeoutMs ?? 180_000);
+    let result: { exitCode: number | null; output: string };
+    try {
+      result = await this.executor(invocation, opts.timeoutMs ?? 180_000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await this.health.recordFailure(chosenHarness, "error", msg);
+      throw new Error(`AI compaction via "${chosenHarness}" failed: ${msg}`);
+    }
+
     if (result.exitCode !== 0 || !result.output.trim()) {
+      const detail = result.output.trim() || `exit ${result.exitCode ?? "null"}`;
+      const kind = classifyHarnessFailure(detail);
+      if (kind === "quota_exhausted" || kind === "auth_required") {
+        await this.health.recordFailure(chosenHarness, kind, detail);
+      }
       throw new Error(
-        `AI compaction via "${resolvedHarness}" failed (exit ${result.exitCode ?? "null"}): ${result.output || "no output"}`,
+        `AI compaction via "${chosenHarness}" failed (${kind}): ${detail}`,
       );
     }
 
     const header = formatSessionHeader(
       session,
-      `AI Compacted via ${resolvedHarness}${model ? `/${model}` : ""}`,
+      `AI Compacted via ${chosenHarness}${chosenModel ? `/${chosenModel}` : ""}`,
     );
-    const parts = [
-      header,
-      "",
-      result.output.trim(),
-    ];
+    const parts = [header, "", result.output.trim()];
     if (recentTurns.length > 0) {
       parts.push(
         "",
@@ -399,8 +432,8 @@ export class RelayService {
       cacheKey,
       sessionId: session.sessionId,
       harness: session.harness,
-      compactionHarness: resolvedHarness,
-      compactionModel: model,
+      compactionHarness: chosenHarness,
+      compactionModel: chosenModel,
       content,
       createdAt: new Date().toISOString(),
     });
@@ -412,8 +445,8 @@ export class RelayService {
       content,
       turnCount: turns.length,
       charCount: content.length,
-      compactionHarness: resolvedHarness,
-      ...(model ? { compactionModel: model } : {}),
+      compactionHarness: chosenHarness,
+      ...(chosenModel ? { compactionModel: chosenModel } : {}),
     };
   }
 }

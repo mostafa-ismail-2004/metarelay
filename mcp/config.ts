@@ -10,18 +10,14 @@ export const RELAY_MODES = ["raw", "compact"] as const;
 export type RelayMode = (typeof RELAY_MODES)[number];
 
 export const RELAY_COMPACTION_HARNESSES = [
-  "auto",
   "codex",
   "claude",
-  "openclaw",
   "agy",
 ] as const;
 export type RelayCompactionHarness = (typeof RELAY_COMPACTION_HARNESSES)[number];
 
 export interface RelayConfig {
   mode: RelayMode;
-  compactionHarness: RelayCompactionHarness;
-  compactionModel: string;
   keepRecentTurns: number;
   maxRawChars: number;
 }
@@ -57,8 +53,6 @@ const configFileSchema = z.object({
   relay: z
     .object({
       mode: z.enum(RELAY_MODES).optional(),
-      compactionHarness: z.enum(RELAY_COMPACTION_HARNESSES).optional(),
-      compactionModel: z.string().max(120).optional(),
       keepRecentTurns: z.number().int().min(0).max(20).optional(),
       maxRawChars: z.number().int().min(2000).max(500_000).optional(),
     })
@@ -81,6 +75,7 @@ export interface MetaRelayConfig {
   oauthDir: string;
   workflowRunsDir: string;
   relayCacheDir: string;
+  harnessHealthFile: string;
   runtimeFile: string;
   host: string;
   port: number;
@@ -216,28 +211,14 @@ export function resolveConfig(overrides?: {
   const stateDir = path.join(initialHome, ".state");
 
   const envRelayMode = process.env.METARELAY_RELAY_MODE;
-  const envRelayHarness = process.env.METARELAY_RELAY_HARNESS;
-  const envRelayModel = process.env.METARELAY_RELAY_MODEL;
 
   const relayMode: RelayMode =
     envRelayMode === "raw" || envRelayMode === "compact"
       ? envRelayMode
       : (userYaml.relay?.mode ?? baseYaml.relay?.mode ?? "raw");
 
-  const relayHarness: RelayCompactionHarness =
-    envRelayHarness &&
-    (RELAY_COMPACTION_HARNESSES as readonly string[]).includes(envRelayHarness)
-      ? (envRelayHarness as RelayCompactionHarness)
-      : (userYaml.relay?.compactionHarness ?? baseYaml.relay?.compactionHarness ?? "auto");
-
   const relay: RelayConfig = {
     mode: relayMode,
-    compactionHarness: relayHarness,
-    compactionModel:
-      envRelayModel ??
-      userYaml.relay?.compactionModel ??
-      baseYaml.relay?.compactionModel ??
-      "",
     keepRecentTurns:
       userYaml.relay?.keepRecentTurns ?? baseYaml.relay?.keepRecentTurns ?? 4,
     maxRawChars: userYaml.relay?.maxRawChars ?? baseYaml.relay?.maxRawChars ?? 48_000,
@@ -257,6 +238,7 @@ export function resolveConfig(overrides?: {
     oauthDir: path.join(stateDir, "oauth"),
     workflowRunsDir: path.join(stateDir, "workflow-runs"),
     relayCacheDir: path.join(stateDir, "relay-cache"),
+    harnessHealthFile: path.join(stateDir, "harness-health.json"),
     runtimeFile: path.join(stateDir, "runtime.json"),
     host,
     port,
@@ -283,12 +265,6 @@ export async function updateUserRelayConfig(
   const nextRelayRaw = {
     ...(existing.relay ?? {}),
     ...(patch.mode !== undefined ? { mode: patch.mode } : {}),
-    ...(patch.compactionHarness !== undefined
-      ? { compactionHarness: patch.compactionHarness }
-      : {}),
-    ...(patch.compactionModel !== undefined
-      ? { compactionModel: patch.compactionModel }
-      : {}),
     ...(patch.keepRecentTurns !== undefined
       ? { keepRecentTurns: patch.keepRecentTurns }
       : {}),
@@ -307,15 +283,11 @@ export async function updateUserRelayConfig(
 
   const fallback = currentDefaults ?? {
     mode: "raw",
-    compactionHarness: "auto",
-    compactionModel: "",
     keepRecentTurns: 4,
     maxRawChars: 48_000,
   };
   return {
     mode: nextDoc.relay?.mode ?? fallback.mode,
-    compactionHarness: nextDoc.relay?.compactionHarness ?? fallback.compactionHarness,
-    compactionModel: nextDoc.relay?.compactionModel ?? fallback.compactionModel,
     keepRecentTurns: nextDoc.relay?.keepRecentTurns ?? fallback.keepRecentTurns,
     maxRawChars: nextDoc.relay?.maxRawChars ?? fallback.maxRawChars,
   };

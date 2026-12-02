@@ -18,6 +18,29 @@ import {
   normalizeRelayHarness,
   type RelaySessionRoots,
 } from "../extractors.js";
+import {
+  HarnessHealthTracker,
+  classifyHarnessFailure,
+  type ProbeRunner,
+} from "../health.js";
+
+const mockAllReadyProbe: ProbeRunner = async (command) => {
+  if (command === "codex") {
+    return { exitCode: 0, stdout: "Logged in using ChatGPT", stderr: "" };
+  }
+  if (command === "claude") {
+    return {
+      exitCode: 0,
+      stdout: JSON.stringify({ loggedIn: true, subscriptionType: "pro" }),
+      stderr: "",
+    };
+  }
+  return {
+    exitCode: 0,
+    stdout: "gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-carbon-medium\tGemini 4 Carbon\n",
+    stderr: "",
+  };
+};
 
 async function makeTempDir(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "metarelay-relay-test-"));
@@ -201,6 +224,7 @@ test("Raw rendering respects safety cap & AI compaction caches output and keeps 
   const service = new RelayService({
     config,
     roots,
+    probeRunner: mockAllReadyProbe,
     executor: async (inv) => {
       execCalls++;
       assert.equal(inv.harness, "claude");
@@ -267,21 +291,19 @@ test("Relay config persists in ~/metarelay/config.yml without clobbering existin
 
   await updateUserRelayConfig(userConfigFile, {
     mode: "compact",
-    compactionHarness: "claude",
-    compactionModel: "sonnet",
+    keepRecentTurns: 6,
   });
 
   const reloaded = resolveConfig({ homeDir });
   assert.equal(reloaded.port, 4999);
   assert.equal(reloaded.relay.mode, "compact");
-  assert.equal(reloaded.relay.compactionHarness, "claude");
-  assert.equal(reloaded.relay.compactionModel, "sonnet");
+  assert.equal(reloaded.relay.keepRecentTurns, 6);
 
   // CLI relay config set/get round-trip
   let out = "";
   let err = "";
   const code = await runCli(
-    ["relay", "config", "set", "--mode", "raw", "--harness", "agy", "--json"],
+    ["relay", "config", "set", "--mode", "raw", "--keep-turns", "3", "--json"],
     {
       stdout: (s) => {
         out += s;
@@ -293,9 +315,9 @@ test("Relay config persists in ~/metarelay/config.yml without clobbering existin
     },
   );
   assert.equal(code, 0, err);
-  const parsed = JSON.parse(out) as { relay: { mode: string; compactionHarness: string } };
+  const parsed = JSON.parse(out) as { relay: { mode: string; keepRecentTurns: number } };
   assert.equal(parsed.relay.mode, "raw");
-  assert.equal(parsed.relay.compactionHarness, "agy");
+  assert.equal(parsed.relay.keepRecentTurns, 3);
   assert.equal(resolveConfig({ homeDir }).relay.mode, "raw");
 });
 
@@ -311,6 +333,7 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
     serveConsole: false,
     syncHarnesses: false,
     relayRoots: roots,
+    relayProbeRunner: mockAllReadyProbe,
     relayExecutor: async () => ({
       exitCode: 0,
       output: "## Goal\nContinue OAuth fix.\n## Next Steps\nValidate port check.",
@@ -328,26 +351,26 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
     assert.ok(listRes.tools.some((t) => t.name === "relay_list_sessions"));
     assert.ok(!listRes.tools.some((t) => t.name === "relay_config"));
 
-    // Update persisted default preference via REST API
+    // Update persisted default mode via REST API
     const putCfg = await fetch(`${baseUrl}/api/relay/config`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         mode: "compact",
-        compactionHarness: "codex",
         keepRecentTurns: 2,
       }),
     });
     assert.equal(putCfg.status, 200);
 
-    // Subsequent relay_extract uses saved "compact" default automatically
+    // Compact mode requires an explicit compactionHarness selection
     const extractRes = await client.callTool({
       name: "relay_extract",
-      arguments: { harness: "codex" },
+      arguments: { harness: "codex", compactionHarness: "claude" },
     });
     const text = (extractRes.content[0] as { text: string }).text;
-    const payload = JSON.parse(text) as { mode: string; content: string };
+    const payload = JSON.parse(text) as { mode: string; compactionHarness: string; content: string };
     assert.equal(payload.mode, "compact");
+    assert.equal(payload.compactionHarness, "claude");
     assert.match(payload.content, /Continue OAuth fix/);
 
     // Verify REST API reflects persisted config
@@ -355,8 +378,125 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
     assert.equal(restCfg.status, 200);
     const restJson = (await restCfg.json()) as { relay: { mode: string } };
     assert.equal(restJson.relay.mode, "compact");
+
+    // Verify GET /api/relay/harnesses & POST /api/relay/harnesses/:id/reset
+    const harnessesRes = await fetch(`${baseUrl}/api/relay/harnesses`);
+    assert.equal(harnessesRes.status, 200);
+    const harnessesJson = (await harnessesRes.json()) as {
+      harnesses: Array<{ id: string; status: string }>;
+    };
+    assert.equal(harnessesJson.harnesses.length, 3);
+    assert.ok(harnessesJson.harnesses.every((h) => h.status === "ready"));
+
+    const resetRes = await fetch(`${baseUrl}/api/relay/harnesses/codex/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(resetRes.status, 200);
   } finally {
     await transport.close();
     await daemon.stop();
   }
+});
+
+test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harness, and records quota exhaustion", async () => {
+  const tmp = await makeTempDir();
+  const roots = await seedMockHarnessSessions(tmp);
+  const config = resolveConfig({ homeDir: path.join(tmp, "home") });
+
+  let nowMs = 1_700_000_000_000;
+  const probeRunner: ProbeRunner = async (command) => {
+    if (command === "codex") {
+      return { exitCode: 0, stdout: "Logged in using ChatGPT", stderr: "" };
+    }
+    if (command === "claude") {
+      return { exitCode: 1, stdout: JSON.stringify({ loggedIn: false }), stderr: "not logged in" };
+    }
+    return {
+      exitCode: 0,
+      stdout: "gemini-4-neon-high\tGemini 4 Neon\n",
+      stderr: "",
+    };
+  };
+
+  const health = new HarnessHealthTracker({
+    stateFile: config.harnessHealthFile,
+    runner: probeRunner,
+    now: () => nowMs,
+  });
+
+  const initial = await health.probeAll();
+  assert.equal(initial.find((h) => h.id === "codex")?.status, "ready");
+  assert.equal(initial.find((h) => h.id === "claude")?.status, "auth_required");
+  assert.equal(initial.find((h) => h.id === "agy")?.status, "ready");
+  assert.deepEqual(initial.find((h) => h.id === "agy")?.models, ["gemini-4-neon-high"]);
+
+  assert.equal(classifyHarnessFailure("HTTP 429 insufficient_quota"), "quota_exhausted");
+  assert.equal(classifyHarnessFailure("401 unauthorized token expired"), "auth_required");
+
+  const service = new RelayService({
+    config,
+    roots,
+    health,
+    executor: async (inv) => {
+      if (inv.harness === "agy") {
+        return { exitCode: 1, output: "Error 429: quota_exceeded for gemini" };
+      }
+      return { exitCode: 0, output: "## Goal\nCompacted via Codex." };
+    },
+  });
+
+  // Omitting compactionHarness in compact mode rejects cleanly (no silent auto default)
+  await assert.rejects(
+    () =>
+      service.extract({
+        harness: "codex",
+        mode: "compact",
+        keepRecentTurns: 2,
+      }),
+    /requires selecting an explicit ready native harness/i,
+  );
+
+  // Selecting an unauthenticated harness fails immediately with status + fix hint
+  await assert.rejects(
+    () =>
+      service.extract({
+        harness: "codex",
+        mode: "compact",
+        compactionHarness: "claude",
+        keepRecentTurns: 2,
+      }),
+    /auth_required/,
+  );
+
+  // Mid-flight 429 on selected `agy` records quota cooldown cleanly
+  await assert.rejects(
+    () =>
+      service.extract({
+        harness: "codex",
+        mode: "compact",
+        compactionHarness: "agy",
+        keepRecentTurns: 2,
+      }),
+    /quota_exhausted/,
+  );
+
+  // Subsequent probeAll surfaces `agy` as quota_exhausted until cooldown expires
+  const afterQuota = await health.probeAll();
+  assert.equal(afterQuota.find((h) => h.id === "agy")?.status, "quota_exhausted");
+
+  // User picks healthy `codex` explicitly
+  const okRes = await service.extract({
+    harness: "codex",
+    mode: "compact",
+    compactionHarness: "codex",
+    keepRecentTurns: 2,
+  });
+  assert.equal(okRes.compactionHarness, "codex");
+  assert.match(okRes.content, /Compacted via Codex/);
+
+  nowMs += 16 * 60_000;
+  const expired = await health.probeAll();
+  assert.equal(expired.find((h) => h.id === "agy")?.status, "ready");
 });

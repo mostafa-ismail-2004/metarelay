@@ -19,6 +19,7 @@ import { WorkflowStore } from "../workflows/store.js";
 import { mountRelayApi } from "../relay/api.js";
 import { RelayService, type RelayExecutor } from "../relay/compactor.js";
 import type { RelaySessionRoots } from "../relay/extractors.js";
+import type { ProbeRunner } from "../relay/health.js";
 import { createRelayMcpProvider } from "../relay/mcp-provider.js";
 import { mountManagementApi } from "./api.js";
 import { resolveConfig, type MetaRelayConfig } from "./config.js";
@@ -92,6 +93,7 @@ export async function createMetaRelayDaemon(options?: {
   syncHarnesses?: boolean;
   relayRoots?: RelaySessionRoots;
   relayExecutor?: RelayExecutor;
+  relayProbeRunner?: ProbeRunner;
 }): Promise<MetaRelayDaemon> {
   const config = resolveConfig({
     ...options,
@@ -114,6 +116,7 @@ export async function createMetaRelayDaemon(options?: {
     config,
     roots: options?.relayRoots,
     executor: options?.relayExecutor,
+    probeRunner: options?.relayProbeRunner,
   });
   proxy.registerBuiltInProvider(createMemoryMcpProvider(memory));
   proxy.registerBuiltInProvider(createSkillsMcpProvider(skills));

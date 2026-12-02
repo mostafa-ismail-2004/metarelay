@@ -48,11 +48,11 @@ const RELAY_TOOLS: Tool[] = [
         compactionHarness: {
           type: "string",
           enum: [...RELAY_COMPACTION_HARNESSES],
-          description: "Optional harness override for AI compaction.",
+          description: "Ready native-provider harness to perform AI compaction when mode is 'compact'.",
         },
         compactionModel: {
           type: "string",
-          description: "Optional model override for AI compaction.",
+          description: "Optional model override for the selected compaction harness.",
         },
       },
       required: ["harness"],
@@ -75,7 +75,7 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
     canHandle: (toolName) => TOOL_NAMES.has(toolName),
     getInstructions: () => {
       const cfg = service.getConfig();
-      return `Session Relay ready (default mode: ${cfg.mode}, compactionHarness: ${cfg.compactionHarness}). Use relay_list_sessions + relay_extract(harness, sessionId?, mode?) to pick up a native Codex, Claude Code, OpenClaw, or Antigravity session seamlessly.`;
+      return `Session Relay ready (default mode: ${cfg.mode}). Use relay_list_sessions + relay_extract(harness, sessionId?, mode?, compactionHarness?) to pick up a native Codex, Claude Code, OpenClaw, or Antigravity session seamlessly.`;
     },
     callTool: async (name, rawArgs) => {
       const args = rawArgs ?? {};
