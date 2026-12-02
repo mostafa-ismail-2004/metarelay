@@ -23,6 +23,7 @@ import {
 import {
   HarnessHealthTracker,
   classifyHarnessFailure,
+  parseAgyModelOptions,
   type ProbeRunner,
 } from "../health.js";
 
@@ -230,7 +231,7 @@ test("Raw rendering respects safety cap & AI compaction caches output and keeps 
     executor: async (inv) => {
       execCalls++;
       assert.equal(inv.harness, "claude");
-      assert.deepEqual(inv.args, ["-p", "--model", "sonnet"]);
+      assert.deepEqual(inv.args, ["-p", "--model", "sonnet", "--effort", "medium"]);
       return {
         exitCode: 0,
         output: "## Goal\nFix OAuth callback & port invalidation.",
@@ -287,10 +288,34 @@ test("Raw rendering respects safety cap & AI compaction caches output and keeps 
     assert.ok(fullRaw.includes(t.text));
   }
 
-  // Verify invocation builders for all compaction harnesses
+  // Verify invocation builders for all compaction harnesses (including default "medium" effort)
   assert.deepEqual(
-    buildCompactionInvocation({ harness: "agy", model: "gemini", prompt: "hi" }),
-    { harness: "agy", command: "agy", args: ["-p", "--model", "gemini"], stdin: "hi" },
+    buildCompactionInvocation({ harness: "codex", model: "gpt-6.2-sol", prompt: "hi" }),
+    {
+      harness: "codex",
+      command: "codex",
+      args: ["exec", "-c", 'model="gpt-6.2-sol"', '-c', 'model_reasoning_effort="medium"', "-"],
+      stdin: "hi",
+    },
+  );
+  assert.deepEqual(
+    buildCompactionInvocation({ harness: "claude", model: "claude-opus-5-5", effort: "high", prompt: "hi" }),
+    {
+      harness: "claude",
+      command: "claude",
+      args: ["-p", "--model", "claude-opus-5-5", "--effort", "high"],
+      stdin: "hi",
+    },
+  );
+  assert.deepEqual(
+    buildCompactionInvocation({
+      harness: "agy",
+      model: "gemini-4-neon",
+      effort: "medium",
+      effortModelIds: { low: "gemini-4-neon-low", medium: "gemini-4-neon-medium", high: "gemini-4-neon-high" },
+      prompt: "hi",
+    }),
+    { harness: "agy", command: "agy", args: ["-p", "--model", "gemini-4-neon-medium"], stdin: "hi" },
   );
 });
 
@@ -442,7 +467,7 @@ test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harne
   assert.equal(initial.find((h) => h.id === "codex")?.status, "ready");
   assert.equal(initial.find((h) => h.id === "claude")?.status, "auth_required");
   assert.equal(initial.find((h) => h.id === "agy")?.status, "ready");
-  assert.deepEqual(initial.find((h) => h.id === "agy")?.models, ["gemini-4-neon-high"]);
+  assert.deepEqual(initial.find((h) => h.id === "agy")?.models, ["gemini-4-neon"]);
 
   assert.equal(classifyHarnessFailure("HTTP 429 insufficient_quota"), "quota_exhausted");
   assert.equal(classifyHarnessFailure("401 unauthorized token expired"), "auth_required");
@@ -670,7 +695,11 @@ test("HarnessHealthTracker discovers Codex and Claude models from local caches w
     path.join(homeDir, ".codex", "models_cache.json"),
     JSON.stringify({
       models: [
-        { slug: "gpt-6.2-sol", visibility: "list" },
+        {
+          slug: "gpt-6.2-sol",
+          visibility: "list",
+          supported_reasoning_levels: [{ effort: "high" }, { effort: "low" }, { effort: "medium" }],
+        },
         { slug: "gpt-reserve", visibility: "hide" },
         { slug: "default", visibility: "list" },
         { slug: "gpt-6.1-terra", visibility: "list" },
@@ -685,7 +714,11 @@ test("HarnessHealthTracker discovers Codex and Claude models from local caches w
       catalog: {
         config: {
           models: [
-            { id: "claude-opus-5-5", section: "main" },
+            {
+              id: "claude-opus-5-5",
+              section: "main",
+              runtime: { effort_levels: ["max", "medium", "low", "high", "xhigh"] },
+            },
             { id: "claude-sonnet-5-5", section: "main" },
             { id: "claude-opus-4-8", section: "overflow" },
             { id: "default", section: "overflow" },
@@ -707,6 +740,7 @@ test("HarnessHealthTracker discovers Codex and Claude models from local caches w
   const claude = reports.find((r) => r.id === "claude");
 
   assert.deepEqual(codex?.models, ["gpt-6.2-sol", "gpt-6.1-terra"]);
+  assert.deepEqual(codex?.modelOptions?.[0]?.effortLevels, ["low", "medium", "high"]);
   assert.ok(!codex?.models.includes("default"));
   assert.ok(!codex?.models.includes("gpt-reserve"));
 
@@ -715,5 +749,31 @@ test("HarnessHealthTracker discovers Codex and Claude models from local caches w
     "claude-sonnet-5-5",
     "claude-opus-4-8",
   ]);
+  assert.deepEqual(claude?.modelOptions?.[0]?.effortLevels, [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
   assert.ok(!claude?.models.includes("default"));
+
+  const agyOpts = parseAgyModelOptions(
+    [
+      "gemini-4-neon-high Gemini 4 Neon (High)",
+      "gemini-4-neon-low Gemini 4 Neon (Low)",
+      "gemini-4-neon-medium Gemini 4 Neon (Medium)",
+      "gemini-pro-orchestrator Orchestrator (Carbon)",
+    ].join("\n"),
+  );
+  assert.equal(agyOpts.length, 2);
+  assert.equal(agyOpts[0]?.id, "gemini-4-neon");
+  assert.deepEqual(agyOpts[0]?.effortLevels, ["low", "medium", "high"]);
+  assert.deepEqual(agyOpts[0]?.effortModelIds, {
+    high: "gemini-4-neon-high",
+    low: "gemini-4-neon-low",
+    medium: "gemini-4-neon-medium",
+  });
+  assert.equal(agyOpts[1]?.id, "gemini-pro-orchestrator");
+  assert.deepEqual(agyOpts[1]?.effortLevels, []);
 });

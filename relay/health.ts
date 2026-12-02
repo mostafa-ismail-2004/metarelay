@@ -6,6 +6,23 @@ import path from "node:path";
 export const NATIVE_COMPACTION_HARNESSES = ["codex", "claude", "agy"] as const;
 export type NativeCompactionHarnessId = (typeof NATIVE_COMPACTION_HARNESSES)[number];
 
+export const THINKING_EFFORT_ORDER = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+export type ThinkingEffort = (typeof THINKING_EFFORT_ORDER)[number];
+export const DEFAULT_THINKING_EFFORT: ThinkingEffort = "medium";
+
+export interface HarnessModelOption {
+  id: string;
+  label?: string;
+  effortLevels: string[];
+  effortModelIds?: Record<string, string>;
+}
+
 export type HarnessHealthStatus =
   | "ready"
   | "not_installed"
@@ -19,6 +36,7 @@ export interface HarnessHealthReport {
   provider: string;
   status: HarnessHealthStatus;
   models: string[];
+  modelOptions?: HarnessModelOption[];
   reason?: string;
   fixHint?: string;
   cooldownUntil?: string;
@@ -134,37 +152,101 @@ async function defaultProbeRunner(
   });
 }
 
-function parseAgyModels(output: string): string[] {
-  const models: string[] = [];
+function sortEffortLevels(raw: Iterable<unknown>): string[] {
+  const allowed = new Set<string>(THINKING_EFFORT_ORDER);
+  const found = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const norm = item.trim().toLowerCase();
+    if (allowed.has(norm)) {
+      found.add(norm);
+    }
+  }
+  return THINKING_EFFORT_ORDER.filter((lvl) => found.has(lvl));
+}
+
+export function parseAgyModelOptions(output: string): HarnessModelOption[] {
+  const byBase = new Map<
+    string,
+    { id: string; label?: string; efforts: Set<string>; effortModelIds: Record<string, string> }
+  >();
+
   for (const line of output.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || /^fetching /i.test(trimmed)) continue;
-    const [id] = trimmed.split(/\s+/);
-    if (id && id.toLowerCase() !== "default" && !models.includes(id)) {
-      models.push(id);
+    const match = trimmed.match(/^(\S+)(?:\s+(.+))?$/);
+    if (!match) continue;
+    const rawId = match[1];
+    const rawLabel = match[2]?.trim();
+    if (!rawId || rawId.toLowerCase() === "default") continue;
+
+    const effMatch = rawId.match(/^(.+)-(low|medium|high|xhigh|max)$/i);
+    if (effMatch) {
+      const baseId = effMatch[1];
+      const effort = effMatch[2].toLowerCase();
+      const baseLabel = rawLabel
+        ? rawLabel.replace(/\s*\((low|medium|high|xhigh|max)\)\s*$/i, "").trim()
+        : undefined;
+      let entry = byBase.get(baseId);
+      if (!entry) {
+        entry = { id: baseId, label: baseLabel, efforts: new Set(), effortModelIds: {} };
+        byBase.set(baseId, entry);
+      }
+      entry.efforts.add(effort);
+      entry.effortModelIds[effort] = rawId;
+    } else if (!byBase.has(rawId)) {
+      byBase.set(rawId, {
+        id: rawId,
+        label: rawLabel,
+        efforts: new Set(),
+        effortModelIds: {},
+      });
     }
   }
-  return models;
+
+  return [...byBase.values()].map((entry) => ({
+    id: entry.id,
+    ...(entry.label ? { label: entry.label } : {}),
+    effortLevels: sortEffortLevels(entry.efforts),
+    ...(Object.keys(entry.effortModelIds).length > 0
+      ? { effortModelIds: entry.effortModelIds }
+      : {}),
+  }));
 }
 
-export async function readCodexCachedModels(homeDir = os.homedir()): Promise<string[]> {
+export async function readCodexCachedModelOptions(
+  homeDir = os.homedir(),
+): Promise<HarnessModelOption[]> {
   try {
     const raw = await fsp.readFile(path.join(homeDir, ".codex", "models_cache.json"), "utf8");
     const parsed = JSON.parse(raw) as {
-      models?: Array<{ slug?: unknown; visibility?: unknown }>;
+      models?: Array<{
+        slug?: unknown;
+        display_name?: unknown;
+        visibility?: unknown;
+        supported_reasoning_levels?: Array<{ effort?: unknown }>;
+      }>;
     };
     if (!Array.isArray(parsed.models)) return [];
     const seen = new Set<string>();
-    const out: string[] = [];
+    const out: HarnessModelOption[] = [];
     for (const m of parsed.models) {
       if (typeof m?.slug !== "string") continue;
       const slug = m.slug.trim();
       if (!slug || slug.toLowerCase() === "default") continue;
       if (m.visibility === "hide") continue;
-      if (!seen.has(slug)) {
-        seen.add(slug);
-        out.push(slug);
-      }
+      if (seen.has(slug)) continue;
+      seen.add(slug);
+      const effortLevels = Array.isArray(m.supported_reasoning_levels)
+        ? sortEffortLevels(m.supported_reasoning_levels.map((r) => r?.effort))
+        : [];
+      out.push({
+        id: slug,
+        ...(typeof m.display_name === "string" && m.display_name.trim()
+          ? { label: m.display_name.trim() }
+          : {}),
+        effortLevels,
+      });
     }
     return out;
   } catch {
@@ -172,8 +254,19 @@ export async function readCodexCachedModels(homeDir = os.homedir()): Promise<str
   }
 }
 
-export async function readClaudeCachedModels(homeDir = os.homedir()): Promise<string[]> {
-  const fallback = ["sonnet", "opus", "haiku"];
+export async function readCodexCachedModels(homeDir = os.homedir()): Promise<string[]> {
+  const opts = await readCodexCachedModelOptions(homeDir);
+  return opts.map((o) => o.id);
+}
+
+export async function readClaudeCachedModelOptions(
+  homeDir = os.homedir(),
+): Promise<HarnessModelOption[]> {
+  const fallback: HarnessModelOption[] = [
+    { id: "sonnet", label: "Sonnet", effortLevels: ["low", "medium", "high"] },
+    { id: "opus", label: "Opus", effortLevels: ["low", "medium", "high"] },
+    { id: "haiku", label: "Haiku", effortLevels: ["low", "medium", "high"] },
+  ];
   const catalogDir = path.join(homeDir, ".claude", "cache", "model-catalog");
   try {
     const entries = await fsp.readdir(catalogDir, { withFileTypes: true });
@@ -191,32 +284,49 @@ export async function readClaudeCachedModels(homeDir = os.homedir()): Promise<st
     const parsed = JSON.parse(raw) as {
       catalog?: {
         config?: {
-          models?: Array<{ id?: unknown; section?: unknown }>;
+          models?: Array<{
+            id?: unknown;
+            name?: unknown;
+            section?: unknown;
+            runtime?: { effort_levels?: unknown[] };
+          }>;
         };
       };
     };
     const items = parsed?.catalog?.config?.models;
     if (!Array.isArray(items) || items.length === 0) return fallback;
 
-    const mainIds: string[] = [];
-    const otherIds: string[] = [];
+    const mainOpts: HarnessModelOption[] = [];
+    const otherOpts: HarnessModelOption[] = [];
     const seen = new Set<string>();
     for (const m of items) {
       if (typeof m?.id !== "string") continue;
       const id = m.id.trim();
       if (!id || id.toLowerCase() === "default" || seen.has(id)) continue;
       seen.add(id);
+      const opt: HarnessModelOption = {
+        id,
+        ...(typeof m.name === "string" && m.name.trim() ? { label: m.name.trim() } : {}),
+        effortLevels: Array.isArray(m.runtime?.effort_levels)
+          ? sortEffortLevels(m.runtime.effort_levels)
+          : [],
+      };
       if (m.section === "main") {
-        mainIds.push(id);
+        mainOpts.push(opt);
       } else {
-        otherIds.push(id);
+        otherOpts.push(opt);
       }
     }
-    const merged = [...mainIds, ...otherIds];
+    const merged = [...mainOpts, ...otherOpts];
     return merged.length > 0 ? merged : fallback;
   } catch {
     return fallback;
   }
+}
+
+export async function readClaudeCachedModels(homeDir = os.homedir()): Promise<string[]> {
+  const opts = await readClaudeCachedModelOptions(homeDir);
+  return opts.map((o) => o.id);
 }
 
 function parseClaudeAuth(output: string): { loggedIn: boolean; subscription?: string } | null {
@@ -320,12 +430,13 @@ export class HarnessHealthTracker {
       }
       const combined = `${res.stdout}\n${res.stderr}`.trim();
       if (res.exitCode === 0 && /logged in/i.test(combined)) {
-        const models = await readCodexCachedModels(this.homeDir);
+        const modelOptions = await readCodexCachedModelOptions(this.homeDir);
         return {
           id,
           ...meta,
           status: "ready",
-          models,
+          models: modelOptions.map((m) => m.id),
+          modelOptions,
           reason: combined,
           checkedAt,
         };
@@ -356,12 +467,13 @@ export class HarnessHealthTracker {
       }
       const auth = parseClaudeAuth(`${res.stdout}\n${res.stderr}`);
       if (res.exitCode === 0 && auth?.loggedIn) {
-        const models = await readClaudeCachedModels(this.homeDir);
+        const modelOptions = await readClaudeCachedModelOptions(this.homeDir);
         return {
           id,
           ...meta,
           status: "ready",
-          models,
+          models: modelOptions.map((m) => m.id),
+          modelOptions,
           reason: auth.subscription
             ? `Logged in (${auth.subscription})`
             : "Authenticated",
@@ -392,13 +504,15 @@ export class HarnessHealthTracker {
         checkedAt,
       };
     }
-    const models = parseAgyModels(res.stdout);
+    const modelOptions = parseAgyModelOptions(res.stdout);
+    const models = modelOptions.map((m) => m.id);
     if (res.exitCode === 0 && models.length > 0) {
       return {
         id,
         ...meta,
         status: "ready",
         models,
+        modelOptions,
         reason: `${models.length} models available`,
         checkedAt,
       };

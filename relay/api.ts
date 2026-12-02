@@ -10,6 +10,7 @@ import { RawContextTooLargeError, type RelayService } from "./compactor.js";
 import { normalizeRelayHarness } from "./extractors.js";
 import {
   NATIVE_COMPACTION_HARNESSES,
+  THINKING_EFFORT_ORDER,
   type NativeCompactionHarnessId,
 } from "./health.js";
 
@@ -140,6 +141,17 @@ export function mountRelayApi(app: FastifyInstance, service: RelayService): void
         compactionHarness = b.compactionHarness as RelayCompactionHarness;
       }
 
+      let compactionEffort: string | undefined;
+      if (b.compactionEffort !== undefined && b.compactionEffort !== "") {
+        const eff = String(b.compactionEffort).trim().toLowerCase();
+        if (!(THINKING_EFFORT_ORDER as readonly string[]).includes(eff)) {
+          throw new Error(
+            `Invalid compactionEffort "${String(b.compactionEffort)}". Expected one of: ${THINKING_EFFORT_ORDER.join(", ")}.`,
+          );
+        }
+        compactionEffort = eff;
+      }
+
       const result = await service.extract({
         harness,
         sessionId: typeof b.sessionId === "string" && b.sessionId.trim() ? b.sessionId : undefined,
@@ -147,6 +159,7 @@ export function mountRelayApi(app: FastifyInstance, service: RelayService): void
         compactionHarness,
         compactionModel:
           typeof b.compactionModel === "string" ? b.compactionModel : undefined,
+        compactionEffort,
         keepRecentTurns:
           typeof b.keepRecentTurns === "number" ? b.keepRecentTurns : undefined,
         enforceRawCap: b.allowOversizePreview === true ? false : true,

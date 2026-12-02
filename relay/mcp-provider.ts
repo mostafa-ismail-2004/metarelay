@@ -1,7 +1,11 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { RELAY_COMPACTION_HARNESSES, RELAY_MODES, type RelayCompactionHarness, type RelayMode } from "../mcp/config.js";
 import type { BuiltInToolProvider } from "../mcp/proxy-server.js";
-import { RawContextTooLargeError, type RelayService } from "./compactor.js";
+import {
+  RawContextTooLargeError,
+  THINKING_EFFORT_ORDER,
+  type RelayService,
+} from "./compactor.js";
 import { RELAY_HARNESSES, normalizeRelayHarness } from "./extractors.js";
 
 const RELAY_TOOLS: Tool[] = [
@@ -54,6 +58,11 @@ const RELAY_TOOLS: Tool[] = [
           type: "string",
           description: "Optional model override for the selected compaction harness.",
         },
+        compactionEffort: {
+          type: "string",
+          enum: [...THINKING_EFFORT_ORDER],
+          description: "Optional thinking effort level (defaults to 'medium' when omitted).",
+        },
       },
       required: ["harness"],
     },
@@ -105,6 +114,8 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
                 : undefined,
             compactionModel:
               typeof args.compactionModel === "string" ? args.compactionModel : undefined,
+            compactionEffort:
+              typeof args.compactionEffort === "string" ? args.compactionEffort : undefined,
           });
           return jsonResult(result);
         }

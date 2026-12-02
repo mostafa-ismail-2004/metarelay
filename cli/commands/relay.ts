@@ -6,7 +6,11 @@ import {
   type RelayCompactionHarness,
   type RelayMode,
 } from "../../mcp/config.js";
-import { RawContextTooLargeError, RelayService } from "../../relay/compactor.js";
+import {
+  RawContextTooLargeError,
+  RelayService,
+  THINKING_EFFORT_ORDER,
+} from "../../relay/compactor.js";
 import { normalizeRelayHarness } from "../../relay/extractors.js";
 import type { CliIo } from "../client.js";
 
@@ -81,6 +85,7 @@ export async function runRelayCommand(
         compact: { type: "boolean", default: false },
         "compaction-harness": { type: "string" },
         model: { type: "string" },
+        effort: { type: "string" },
         "keep-turns": { type: "string" },
         json: { type: "boolean", default: false },
       },
@@ -120,6 +125,14 @@ export async function runRelayCommand(
       return 1;
     }
 
+    const effortRaw = parsed.values.effort?.trim().toLowerCase();
+    if (effortRaw && !(THINKING_EFFORT_ORDER as readonly string[]).includes(effortRaw)) {
+      io.stderr(
+        `Invalid thinking effort "${parsed.values.effort}". Expected one of: ${THINKING_EFFORT_ORDER.join(", ")}\n`,
+      );
+      return 1;
+    }
+
     try {
       const result = await service.extract({
         harness,
@@ -127,6 +140,7 @@ export async function runRelayCommand(
         mode,
         compactionHarness,
         compactionModel: parsed.values.model,
+        compactionEffort: effortRaw,
         keepRecentTurns: parsed.values["keep-turns"]
           ? Number(parsed.values["keep-turns"])
           : undefined,

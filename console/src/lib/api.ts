@@ -226,12 +226,20 @@ export type HarnessHealthStatus =
   | "quota_exhausted"
   | "error";
 
+export interface HarnessModelOption {
+  id: string;
+  label?: string;
+  effortLevels: string[];
+  effortModelIds?: Record<string, string>;
+}
+
 export interface HarnessHealthReport {
   id: NativeCompactionHarnessId;
   label: string;
   provider: string;
   status: HarnessHealthStatus;
   models: string[];
+  modelOptions?: HarnessModelOption[];
   reason?: string;
   fixHint?: string;
   cooldownUntil?: string;
@@ -268,6 +276,7 @@ export interface RelayExtractResult {
   maxRawChars: number;
   compactionHarness?: NativeCompactionHarnessId;
   compactionModel?: string;
+  compactionEffort?: string;
 }
 
 export class ApiError extends Error {
@@ -533,6 +542,7 @@ export const metaRelayApi = {
     mode?: RelayMode;
     compactionHarness?: NativeCompactionHarnessId;
     compactionModel?: string;
+    compactionEffort?: string;
     keepRecentTurns?: number;
     allowOversizePreview?: boolean;
   }) =>

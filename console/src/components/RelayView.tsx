@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icons";
 import { MarkdownPreview } from "./MarkdownPreview";
 import {
@@ -6,6 +6,7 @@ import {
   metaRelayApi,
   type HarnessHealthReport,
   type HarnessHealthStatus,
+  type HarnessModelOption,
   type NativeCompactionHarnessId,
   type RelayConfig,
   type RelayExtractResult,
@@ -13,6 +14,18 @@ import {
   type RelayMode,
   type RelaySessionSummary,
 } from "../lib/api";
+
+const EFFORT_LABELS: Record<string, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "XHigh",
+  max: "Max",
+};
+
+function formatEffortLabel(level: string): string {
+  return EFFORT_LABELS[level.toLowerCase()] ?? level;
+}
 
 const SOURCE_FILTERS: Array<{ id: RelayHarness | "all"; label: string }> = [
   { id: "all", label: "All" },
@@ -147,6 +160,11 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
   const [extractMode, setExtractMode] = useState<RelayMode>("raw");
   const [compactionHarness, setCompactionHarness] = useState<NativeCompactionHarnessId | "">("");
   const [compactionModel, setCompactionModel] = useState("");
+  const [compactionEffort, setCompactionEffort] = useState("medium");
+  const [effortSliderPos, setEffortSliderPos] = useState<number | null>(null);
+  const effortDraggingRef = useRef(false);
+  const effortDragPosRef = useRef<number | null>(null);
+  const effortAnimRef = useRef<number | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [extractResult, setExtractResult] = useState<RelayExtractResult | null>(null);
@@ -366,13 +384,118 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     [harnesses, compactionHarness],
   );
 
-  const selectedHarnessModels = useMemo(
-    () =>
-      selectedReadyHarness
-        ? selectedReadyHarness.models.filter((m) => m.trim().toLowerCase() !== "default")
-        : [],
-    [selectedReadyHarness],
+  const selectedHarnessModels = useMemo<HarnessModelOption[]>(() => {
+    if (!selectedReadyHarness) return [];
+    const rawOpts =
+      selectedReadyHarness.modelOptions && selectedReadyHarness.modelOptions.length > 0
+        ? selectedReadyHarness.modelOptions
+        : selectedReadyHarness.models.map((id) => ({ id, effortLevels: [] as string[] }));
+    return rawOpts.filter((opt) => opt.id.trim().toLowerCase() !== "default");
+  }, [selectedReadyHarness]);
+
+  const selectedModelOption = useMemo(
+    () => selectedHarnessModels.find((m) => m.id === compactionModel) ?? null,
+    [selectedHarnessModels, compactionModel],
   );
+
+  const activeEffortLevels = useMemo(() => {
+    if (!selectedReadyHarness) return [];
+    if (selectedModelOption) {
+      return selectedModelOption.effortLevels;
+    }
+    // Default harness model supports standard effort slider on Codex and Claude Code
+    return selectedReadyHarness.id === "agy" ? [] : ["low", "medium", "high"];
+  }, [selectedReadyHarness, selectedModelOption]);
+
+  const cancelEffortAnim = useCallback(() => {
+    if (effortAnimRef.current !== null) {
+      window.cancelAnimationFrame(effortAnimRef.current);
+      effortAnimRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => cancelEffortAnim(), [cancelEffortAnim]);
+
+  useEffect(() => {
+    cancelEffortAnim();
+    effortDraggingRef.current = false;
+    effortDragPosRef.current = null;
+    setEffortSliderPos(null);
+    if (activeEffortLevels.length === 0) return;
+    setCompactionEffort((prev) => {
+      if (activeEffortLevels.includes(prev)) return prev;
+      return activeEffortLevels.includes("medium") ? "medium" : activeEffortLevels[0];
+    });
+  }, [activeEffortLevels, cancelEffortAnim]);
+
+  const snapEffortSlider = useCallback(
+    (rawPos: number) => {
+      if (activeEffortLevels.length === 0) {
+        setEffortSliderPos(null);
+        return;
+      }
+      const maxIdx = activeEffortLevels.length - 1;
+      const clamped = Math.min(maxIdx, Math.max(0, rawPos));
+      const lower = Math.floor(clamped);
+      const upper = Math.ceil(clamped);
+      const frac = clamped - lower;
+
+      let targetIdx: number;
+      if (lower !== upper && Math.abs(frac - 0.5) <= 0.015) {
+        targetIdx = Math.random() < 0.5 ? lower : upper;
+      } else {
+        targetIdx = Math.round(clamped);
+      }
+
+      const chosen = activeEffortLevels[targetIdx];
+      if (chosen) {
+        setCompactionEffort(chosen);
+      }
+
+      cancelEffortAnim();
+      const startPos = clamped;
+      if (Math.abs(targetIdx - startPos) < 0.002) {
+        setEffortSliderPos(null);
+        return;
+      }
+
+      const durationMs = 140;
+      const startTime = performance.now();
+      const stepFrame = (now: number) => {
+        const progress = Math.min(1, (now - startTime) / durationMs);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const nextPos = startPos + (targetIdx - startPos) * eased;
+        setEffortSliderPos(nextPos);
+        if (progress < 1) {
+          effortAnimRef.current = window.requestAnimationFrame(stepFrame);
+        } else {
+          effortAnimRef.current = null;
+          setEffortSliderPos(null);
+        }
+      };
+      effortAnimRef.current = window.requestAnimationFrame(stepFrame);
+    },
+    [activeEffortLevels, cancelEffortAnim],
+  );
+
+  const commitEffortDrag = useCallback(() => {
+    if (!effortDraggingRef.current) return;
+    effortDraggingRef.current = false;
+    const pos = effortDragPosRef.current;
+    effortDragPosRef.current = null;
+    if (pos !== null) {
+      snapEffortSlider(pos);
+    }
+  }, [snapEffortSlider]);
+
+  useEffect(() => {
+    window.addEventListener("pointerup", commitEffortDrag);
+    window.addEventListener("pointercancel", commitEffortDrag);
+    return () => {
+      window.removeEventListener("pointerup", commitEffortDrag);
+      window.removeEventListener("pointercancel", commitEffortDrag);
+    };
+  }, [commitEffortDrag]);
 
   const checkedAtLabel = harnesses[0]?.checkedAt
     ? formatClockTime(harnesses[0].checkedAt)
@@ -392,6 +515,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     if (report.status !== "ready") return;
     setCompactionHarness(report.id);
     setCompactionModel("");
+    setCompactionEffort("medium");
     setExtractError(null);
   }
 
@@ -414,6 +538,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
           ? {
               compactionHarness: selectedReadyHarness.id,
               ...(compactionModel.trim() ? { compactionModel: compactionModel.trim() } : {}),
+              ...(activeEffortLevels.length > 0 ? { compactionEffort } : {}),
             }
           : {}),
       });
@@ -453,12 +578,15 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         "metarelay relay extract",
         selectedSession.harness,
         selectedSession.sessionId,
-        extractMode === "compact" ? "--mode compact" : "--mode raw",
+        extractMode === "compact" ? "--compact" : "--raw",
         extractMode === "compact" && selectedReadyHarness
           ? `--compaction-harness ${selectedReadyHarness.id}`
           : "",
         extractMode === "compact" && selectedReadyHarness && compactionModel.trim()
-          ? `--compaction-model ${compactionModel.trim()}`
+          ? `--model ${compactionModel.trim()}`
+          : "",
+        extractMode === "compact" && selectedReadyHarness && activeEffortLevels.length > 0
+          ? `--effort ${compactionEffort}`
           : "",
       ]
         .filter(Boolean)
@@ -955,16 +1083,19 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                         <select
                           value={compactionModel}
                           disabled={!selectedReadyHarness}
-                          onChange={(e) => setCompactionModel(e.target.value)}
+                          onChange={(e) => {
+                            setCompactionModel(e.target.value);
+                            setCompactionEffort("medium");
+                          }}
                         >
                           {!selectedReadyHarness ? (
                             <option value="">Select a harness first</option>
                           ) : (
                             <>
                               <option value="">Default</option>
-                              {selectedHarnessModels.map((m) => (
-                                <option key={m} value={m}>
-                                  {m}
+                              {selectedHarnessModels.map((opt) => (
+                                <option key={opt.id} value={opt.id}>
+                                  {opt.id}
                                 </option>
                               ))}
                             </>
@@ -974,11 +1105,139 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                       <span className="relay-model-hint">
                         {selectedReadyHarness
                           ? selectedHarnessModels.length > 0
-                            ? `${selectedHarnessModels.length} model(s) available`
+                            ? `${selectedHarnessModels.length} distinct model(s)`
                             : "Uses default model"
                           : "Select a harness above first"}
                       </span>
                     </div>
+
+                    {(() => {
+                      const committedEffortIdx = Math.max(
+                        0,
+                        activeEffortLevels.indexOf(compactionEffort),
+                      );
+                      const displayedPos = effortSliderPos ?? committedEffortIdx;
+                      const previewEffortIdx =
+                        activeEffortLevels.length > 0
+                          ? Math.min(
+                              activeEffortLevels.length - 1,
+                              Math.max(0, Math.round(displayedPos)),
+                            )
+                          : 0;
+                      const displayedEffort =
+                        activeEffortLevels[previewEffortIdx] ?? compactionEffort;
+
+                      return (
+                        <div className="relay-effort-box">
+                          <div className="relay-effort-head">
+                            <label
+                              className="relay-field-label"
+                              htmlFor="relay-effort-slider"
+                              style={{ marginBottom: 0 }}
+                            >
+                              Thinking Effort
+                            </label>
+                            <span className="badge ws-badge-blue">
+                              {activeEffortLevels.length > 0
+                                ? formatEffortLabel(displayedEffort)
+                                : selectedReadyHarness
+                                  ? "Fixed by model"
+                                  : "Medium (default)"}
+                            </span>
+                          </div>
+                          <input
+                            id="relay-effort-slider"
+                            type="range"
+                            className="relay-effort-slider"
+                            min={0}
+                            max={Math.max(0, activeEffortLevels.length - 1)}
+                            step="any"
+                            disabled={activeEffortLevels.length <= 1}
+                            value={displayedPos}
+                            aria-valuetext={
+                              activeEffortLevels.length > 0
+                                ? formatEffortLabel(displayedEffort)
+                                : "Default"
+                            }
+                            onPointerDown={() => {
+                              cancelEffortAnim();
+                              effortDraggingRef.current = true;
+                            }}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (!Number.isFinite(val)) return;
+                              if (effortDraggingRef.current) {
+                                effortDragPosRef.current = val;
+                                setEffortSliderPos(val);
+                              } else {
+                                cancelEffortAnim();
+                                setEffortSliderPos(null);
+                                const idx = Math.min(
+                                  Math.max(0, activeEffortLevels.length - 1),
+                                  Math.max(0, Math.round(val)),
+                                );
+                                const lvl = activeEffortLevels[idx];
+                                if (lvl) setCompactionEffort(lvl);
+                              }
+                            }}
+                            onPointerUp={commitEffortDrag}
+                            onPointerCancel={commitEffortDrag}
+                            onBlur={commitEffortDrag}
+                            onKeyDown={(e) => {
+                              if (activeEffortLevels.length <= 1) return;
+                              if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+                                e.preventDefault();
+                                cancelEffortAnim();
+                                setEffortSliderPos(null);
+                                const nextIdx = Math.max(0, committedEffortIdx - 1);
+                                const lvl = activeEffortLevels[nextIdx];
+                                if (lvl) setCompactionEffort(lvl);
+                              } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+                                e.preventDefault();
+                                cancelEffortAnim();
+                                setEffortSliderPos(null);
+                                const nextIdx = Math.min(
+                                  activeEffortLevels.length - 1,
+                                  committedEffortIdx + 1,
+                                );
+                                const lvl = activeEffortLevels[nextIdx];
+                                if (lvl) setCompactionEffort(lvl);
+                              }
+                            }}
+                          />
+                          {activeEffortLevels.length > 0 ? (
+                            <div
+                              className="relay-effort-ticks"
+                              role="group"
+                              aria-label="Thinking effort levels"
+                            >
+                              {activeEffortLevels.map((lvl) => (
+                                <button
+                                  key={lvl}
+                                  type="button"
+                                  className={`relay-effort-tick ${displayedEffort === lvl ? "is-active" : ""}`}
+                                  onClick={() => {
+                                    cancelEffortAnim();
+                                    effortDraggingRef.current = false;
+                                    effortDragPosRef.current = null;
+                                    setEffortSliderPos(null);
+                                    setCompactionEffort(lvl);
+                                  }}
+                                >
+                                  {formatEffortLabel(lvl)}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="hint" style={{ marginTop: 0 }}>
+                              {selectedReadyHarness
+                                ? "This model uses a fixed thinking level."
+                                : "Choose a harness first to adjust thinking effort (defaults to Medium)."}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -1089,7 +1348,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                     {extractResult
                       ? extractResult.mode === "raw"
                         ? "Raw Verbatim"
-                        : `AI Compact${extractResult.compactionHarness ? ` via ${extractResult.compactionHarness}` : ""}${extractResult.compactionModel ? ` / ${extractResult.compactionModel}` : ""}`
+                        : `AI Compact${extractResult.compactionHarness ? ` via ${extractResult.compactionHarness}` : ""}${extractResult.compactionModel ? ` / ${extractResult.compactionModel}` : ""}${extractResult.compactionEffort ? ` (${formatEffortLabel(extractResult.compactionEffort)})` : ""}`
                       : extractMode === "raw"
                         ? "Raw Verbatim"
                         : "AI Compact"}

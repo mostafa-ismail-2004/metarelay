@@ -22,12 +22,16 @@ import {
   type RelayTurn,
 } from "./extractors.js";
 import {
+  DEFAULT_THINKING_EFFORT,
   HarnessHealthTracker,
+  THINKING_EFFORT_ORDER,
   classifyHarnessFailure,
   type HarnessHealthReport,
   type NativeCompactionHarnessId,
   type ProbeRunner,
 } from "./health.js";
+
+export { DEFAULT_THINKING_EFFORT, THINKING_EFFORT_ORDER };
 
 export interface CompactionInvocation {
   harness: NativeCompactionHarnessId;
@@ -54,6 +58,7 @@ export interface RelayExtractResult {
   maxRawChars: number;
   compactionHarness?: Exclude<RelayCompactionHarness, "auto">;
   compactionModel?: string;
+  compactionEffort?: string;
 }
 
 export interface ReadyCompactionHarnessInfo {
@@ -133,16 +138,20 @@ export function renderRawRelay(
 export function buildCompactionInvocation(params: {
   harness: NativeCompactionHarnessId;
   model?: string;
+  effort?: string;
+  effortModelIds?: Record<string, string>;
   prompt: string;
 }): CompactionInvocation {
   const model = params.model?.trim();
+  const rawEffort = params.effort?.trim().toLowerCase();
+  const effort = rawEffort || DEFAULT_THINKING_EFFORT;
 
   if (params.harness === "codex") {
     const args = ["exec"];
     if (model) {
       args.push("-c", `model="${model}"`);
     }
-    args.push("-");
+    args.push("-c", `model_reasoning_effort="${effort}"`, "-");
     return { harness: "codex", command: "codex", args, stdin: params.prompt };
   }
 
@@ -151,12 +160,20 @@ export function buildCompactionInvocation(params: {
     if (model) {
       args.push("--model", model);
     }
+    args.push("--effort", effort);
     return { harness: "claude", command: "claude", args, stdin: params.prompt };
   }
 
+  let resolvedModel = model;
+  if (model && params.effortModelIds && Object.keys(params.effortModelIds).length > 0) {
+    resolvedModel =
+      params.effortModelIds[effort] ??
+      params.effortModelIds[DEFAULT_THINKING_EFFORT] ??
+      Object.values(params.effortModelIds)[0];
+  }
   const args = ["-p"];
-  if (model) {
-    args.push("--model", model);
+  if (resolvedModel) {
+    args.push("--model", resolvedModel);
   }
   return { harness: "agy", command: "agy", args, stdin: params.prompt };
 }
@@ -301,6 +318,7 @@ export class RelayService {
     mode?: RelayMode;
     compactionHarness?: RelayCompactionHarness;
     compactionModel?: string;
+    compactionEffort?: string;
     keepRecentTurns?: number;
     timeoutMs?: number;
     enforceRawCap?: boolean;
@@ -364,8 +382,10 @@ export class RelayService {
       opts.keepRecentTurns ?? this.config.relay.keepRecentTurns,
     );
     const chosenModel = (opts.compactionModel ?? "").trim();
+    const requestedEffort = (opts.compactionEffort ?? "").trim().toLowerCase();
 
     if (turns.length <= keepRecent) {
+      const shortEffort = requestedEffort || (chosenHarness !== "agy" ? DEFAULT_THINKING_EFFORT : "");
       const header = formatSessionHeader(session, "Compacted — Short Session");
       const content =
         turns.length === 0
@@ -384,6 +404,7 @@ export class RelayService {
         maxRawChars: MAX_RAW_RELAY_CHARS,
         compactionHarness: chosenHarness,
         ...(chosenModel ? { compactionModel: chosenModel } : {}),
+        ...(shortEffort ? { compactionEffort: shortEffort } : {}),
       };
     }
 
@@ -395,6 +416,27 @@ export class RelayService {
       throw new Error(
         `Compaction harness "${chosenHarness}" is ${report?.status ?? "unavailable"}: ${reason}${hint}`,
       );
+    }
+
+    const modelOpt = chosenModel
+      ? report.modelOptions?.find((m) => m.id === chosenModel)
+      : undefined;
+
+    let effectiveEffort: string | undefined;
+    if (modelOpt) {
+      if (modelOpt.effortLevels.length > 0) {
+        effectiveEffort = modelOpt.effortLevels.includes(requestedEffort)
+          ? requestedEffort
+          : modelOpt.effortLevels.includes(DEFAULT_THINKING_EFFORT)
+            ? DEFAULT_THINKING_EFFORT
+            : modelOpt.effortLevels[0];
+      } else {
+        effectiveEffort = undefined;
+      }
+    } else if (chosenHarness === "agy") {
+      effectiveEffort = requestedEffort || undefined;
+    } else {
+      effectiveEffort = requestedEffort || DEFAULT_THINKING_EFFORT;
     }
 
     const splitIndex = Math.max(0, turns.length - keepRecent);
@@ -411,6 +453,7 @@ export class RelayService {
           mtimeMs: session.mtimeMs,
           compactionHarness: chosenHarness,
           model: chosenModel,
+          effort: effectiveEffort ?? "",
           keepRecent,
           turnCount: turns.length,
         }),
@@ -436,6 +479,7 @@ export class RelayService {
           maxRawChars: MAX_RAW_RELAY_CHARS,
           compactionHarness: chosenHarness,
           ...(chosenModel ? { compactionModel: chosenModel } : {}),
+          ...(effectiveEffort ? { compactionEffort: effectiveEffort } : {}),
         };
       }
     } catch {
@@ -445,6 +489,8 @@ export class RelayService {
     const invocation = buildCompactionInvocation({
       harness: chosenHarness,
       model: chosenModel || undefined,
+      effort: effectiveEffort,
+      effortModelIds: modelOpt?.effortModelIds,
       prompt,
     });
 
@@ -470,7 +516,7 @@ export class RelayService {
 
     const header = formatSessionHeader(
       session,
-      `AI Compacted via ${chosenHarness}${chosenModel ? `/${chosenModel}` : ""}`,
+      `AI Compacted via ${chosenHarness}${chosenModel ? `/${chosenModel}` : ""}${effectiveEffort ? ` (${effectiveEffort})` : ""}`,
     );
     const parts = [header, "", result.output.trim()];
     if (recentTurns.length > 0) {
@@ -489,6 +535,7 @@ export class RelayService {
       harness: session.harness,
       compactionHarness: chosenHarness,
       compactionModel: chosenModel,
+      ...(effectiveEffort ? { compactionEffort: effectiveEffort } : {}),
       content,
       createdAt: new Date().toISOString(),
     });
@@ -506,6 +553,7 @@ export class RelayService {
       maxRawChars: MAX_RAW_RELAY_CHARS,
       compactionHarness: chosenHarness,
       ...(chosenModel ? { compactionModel: chosenModel } : {}),
+      ...(effectiveEffort ? { compactionEffort: effectiveEffort } : {}),
     };
   }
 }
