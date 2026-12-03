@@ -1572,7 +1572,10 @@ export function RelayView({
             </span>
             <div>
               <h2>Staged Handoffs</h2>
-              <p>Saved context snapshots ready for any harness via MCP handoff ID</p>
+              <p>
+                Saved context snapshots ready for any harness. Click Copy Prompt and paste it
+                into your agent to pull this context from MetaRelay.
+              </p>
             </div>
           </div>
           <span className="count">{handoffs.length} staged</span>
@@ -1627,6 +1630,7 @@ export function RelayView({
                       <button
                         type="button"
                         className="button"
+                        title="Copy a prompt to paste into your agent to pull this context from MetaRelay"
                         onClick={() => void copyText(prompt, `Prompt (${h.id})`)}
                       >
                         <Icon name="copy" />
