@@ -155,6 +155,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     mode: "raw",
     keepRecentTurns: 4,
   });
+  const [prefMode, setPrefMode] = useState<RelayMode>("raw");
   const [keepTurnsInput, setKeepTurnsInput] = useState("4");
   const [savingConfig, setSavingConfig] = useState(false);
 
@@ -263,6 +264,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         if (!active) return;
         applyHarnesses(healthRes.harnesses);
         setSavedConfig(cfgRes.relay);
+        setPrefMode(cfgRes.relay.mode);
         setKeepTurnsInput(String(cfgRes.relay.keepRecentTurns));
         setExtractMode(cfgRes.relay.mode);
         setSessions(sessRes.sessions);
@@ -306,34 +308,21 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
       : null;
 
   const prefsDirty =
+    prefMode !== savedConfig.mode ||
     keepTurnsInput.trim() !== String(savedConfig.keepRecentTurns);
 
-  async function handleModeToggle(nextMode: RelayMode) {
-    setExtractMode(nextMode);
-    if (nextMode === savedConfig.mode) return;
-    setSavingConfig(true);
-    try {
-      const res = await metaRelayApi.updateRelayConfig({ mode: nextMode });
-      setSavedConfig(res.relay);
-      onToast(
-        `Saved default relay mode: ${res.relay.mode === "raw" ? "Raw Verbatim" : "AI Compact"}`,
-      );
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSavingConfig(false);
-    }
-  }
-
-  async function handleSaveNumericPrefs() {
+  async function handleSavePrefs() {
     if (keepTurnsError || !prefsDirty) return;
     setSavingConfig(true);
     try {
       const res = await metaRelayApi.updateRelayConfig({
+        mode: prefMode,
         keepRecentTurns: parsedKeepTurns,
       });
       setSavedConfig(res.relay);
+      setPrefMode(res.relay.mode);
       setKeepTurnsInput(String(res.relay.keepRecentTurns));
+      setExtractMode(res.relay.mode);
       onToast("Saved relay preferences");
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err));
@@ -843,20 +832,20 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
               >
                 <button
                   type="button"
-                  className={`relay-segmented-btn ${savedConfig.mode === "raw" ? "is-active" : ""}`}
-                  aria-pressed={savedConfig.mode === "raw"}
+                  className={`relay-segmented-btn ${prefMode === "raw" ? "is-active" : ""}`}
+                  aria-pressed={prefMode === "raw"}
                   disabled={savingConfig}
-                  onClick={() => void handleModeToggle("raw")}
+                  onClick={() => setPrefMode("raw")}
                 >
                   <Icon name="file" />
                   Raw Verbatim
                 </button>
                 <button
                   type="button"
-                  className={`relay-segmented-btn ${savedConfig.mode === "compact" ? "is-active" : ""}`}
-                  aria-pressed={savedConfig.mode === "compact"}
+                  className={`relay-segmented-btn ${prefMode === "compact" ? "is-active" : ""}`}
+                  aria-pressed={prefMode === "compact"}
                   disabled={savingConfig}
-                  onClick={() => void handleModeToggle("compact")}
+                  onClick={() => setPrefMode("compact")}
                 >
                   <Icon name="zap" />
                   AI Compact
@@ -880,10 +869,10 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
             <div className="relay-prefs-footer">
               <div className="ws-inline">
                 {prefsDirty ? (
-                  <span className="badge ws-badge-amber">Unsaved edits</span>
+                  <span className="badge ws-badge-amber">Unsaved changes</span>
                 ) : (
                   <span className="hint" style={{ marginTop: 0 }}>
-                    Saved automatically
+                    All changes saved
                   </span>
                 )}
               </div>
@@ -891,7 +880,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                 type="button"
                 className="button primary"
                 disabled={savingConfig || !prefsDirty || !!keepTurnsError}
-                onClick={() => void handleSaveNumericPrefs()}
+                onClick={() => void handleSavePrefs()}
               >
                 <Icon name="save" />
                 {savingConfig ? "Saving…" : "Save"}
