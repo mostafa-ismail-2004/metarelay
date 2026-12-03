@@ -2,11 +2,10 @@ import type { FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import type { MetaRelayConfig } from "./config.js";
 import type { DetectedHarness, HarnessId, HarnessSyncResult } from "./harness-sync.js";
-import {
-  NATIVE_COMPACTION_HARNESSES,
-  type HarnessHealthStatus,
-  type HarnessModelOption,
-  type NativeCompactionHarnessId,
+import type {
+  HarnessHealthStatus,
+  HarnessModelOption,
+  NativeCompactionHarnessId,
 } from "../relay/health.js";
 import { KNOWN_MCP_PRESETS, findPresetById } from "./presets.js";
 import {
@@ -23,6 +22,7 @@ export interface ServerSummaryResponse {
 }
 
 export interface UnifiedHarnessStatus extends DetectedHarness {
+  installed: boolean;
   label: string;
   provider: string;
   supportsCompaction: boolean;
@@ -33,7 +33,6 @@ export interface UnifiedHarnessStatus extends DetectedHarness {
   modelOptions?: HarnessModelOption[];
   reason?: string;
   fixHint?: string;
-  cooldownUntil?: string;
   checkedAt: string;
 }
 
@@ -63,7 +62,6 @@ export function mountManagementApi(
     upstreams: UpstreamManager;
     proxy: MetaRelayProxyServer;
     scanHarnesses: () => Promise<UnifiedHarnessStatus[]>;
-    resetHarness: (id: NativeCompactionHarnessId) => Promise<UnifiedHarnessStatus[]>;
     syncHarnessesNow: () => Promise<HarnessSyncResult[]>;
   },
 ): void {
@@ -74,7 +72,6 @@ export function mountManagementApi(
     upstreams,
     proxy,
     scanHarnesses,
-    resetHarness,
     syncHarnessesNow,
   } = deps;
 
@@ -101,28 +98,6 @@ export function mountManagementApi(
     mcpEndpoint: `${config.baseUrl}/mcp`,
     harnesses: await scanHarnesses(),
   }));
-
-  app.post<{ Params: { id: string } }>(
-    "/api/harnesses/:id/reset",
-    async (req, reply) => {
-      const rawId = req.params.id.trim().toLowerCase();
-      const compactionId = rawId === "antigravity" ? "agy" : rawId;
-      if (!(NATIVE_COMPACTION_HARNESSES as readonly string[]).includes(compactionId)) {
-        return reply.status(400).send({
-          error: `Unknown native compaction harness "${req.params.id}". Expected one of: ${NATIVE_COMPACTION_HARNESSES.join(", ")}.`,
-        });
-      }
-      const typedId = compactionId as NativeCompactionHarnessId;
-      const harnesses = await resetHarness(typedId);
-      const harness = harnesses.find((h) => h.compactionId === typedId);
-      return reply.send({
-        ok: true,
-        mcpEndpoint: `${config.baseUrl}/mcp`,
-        harness,
-        harnesses,
-      });
-    },
-  );
 
   app.post("/api/harnesses/sync", async () => {
     const harnesses = await syncHarnessesNow();

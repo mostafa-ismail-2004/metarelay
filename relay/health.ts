@@ -27,7 +27,6 @@ export type HarnessHealthStatus =
   | "ready"
   | "not_installed"
   | "auth_required"
-  | "quota_exhausted"
   | "error";
 
 export interface HarnessHealthReport {
@@ -39,7 +38,6 @@ export interface HarnessHealthReport {
   modelOptions?: HarnessModelOption[];
   reason?: string;
   fixHint?: string;
-  cooldownUntil?: string;
   checkedAt: string;
 }
 
@@ -56,17 +54,7 @@ export type ProbeRunner = (
   timeoutMs: number,
 ) => Promise<ProbeCommandResult>;
 
-interface CooldownEntry {
-  kind: "quota_exhausted" | "auth_required" | "error";
-  detail: string;
-  cooldownUntilMs?: number;
-  recordedAtMs: number;
-}
-
-type CooldownMap = Partial<Record<NativeCompactionHarnessId, CooldownEntry>>;
-
 const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
-const DEFAULT_QUOTA_COOLDOWN_MS = 15 * 60_000;
 
 const HARNESS_META: Record<
   NativeCompactionHarnessId,
@@ -76,27 +64,6 @@ const HARNESS_META: Record<
   claude: { label: "Claude Code", provider: "Anthropic" },
   agy: { label: "Antigravity", provider: "Google" },
 };
-
-export function classifyHarnessFailure(
-  output: string,
-): "quota_exhausted" | "auth_required" | "error" {
-  const lower = output.toLowerCase();
-  if (
-    /\b429\b|insufficient_quota|quota[_\s-]*exceeded|usage[_\s-]*limit|rate[_\s-]*limit|credit[_\s-]*balance|too many requests|hit your limit/i.test(
-      lower,
-    )
-  ) {
-    return "quota_exhausted";
-  }
-  if (
-    /\b401\b|unauthorized|not logged in|login required|token expired|re-authenticate|could not authenticate|run `claude`.*\/login|codex login/i.test(
-      lower,
-    )
-  ) {
-    return "auth_required";
-  }
-  return "error";
-}
 
 export async function defaultProbeRunner(
   command: string,
@@ -363,54 +330,6 @@ export class HarnessHealthTracker {
     this.now = options.now ?? (() => Date.now());
   }
 
-  private async readState(): Promise<CooldownMap> {
-    try {
-      const raw = await fsp.readFile(this.stateFile, "utf8");
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as CooldownMap;
-      }
-      return {};
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-        return {};
-      }
-      return {};
-    }
-  }
-
-  private async writeState(state: CooldownMap): Promise<void> {
-    await fsp.mkdir(path.dirname(this.stateFile), { recursive: true });
-    const tmp = `${this.stateFile}.${process.pid}.${Date.now()}.tmp`;
-    await fsp.writeFile(tmp, JSON.stringify(state, null, 2), "utf8");
-    await fsp.rename(tmp, this.stateFile);
-  }
-
-  async recordFailure(
-    id: NativeCompactionHarnessId,
-    kind: "quota_exhausted" | "auth_required" | "error",
-    detail: string,
-    cooldownMs = DEFAULT_QUOTA_COOLDOWN_MS,
-  ): Promise<void> {
-    const state = await this.readState();
-    const nowMs = this.now();
-    state[id] = {
-      kind,
-      detail: detail.slice(0, 300),
-      ...(kind === "quota_exhausted" ? { cooldownUntilMs: nowMs + cooldownMs } : {}),
-      recordedAtMs: nowMs,
-    };
-    await this.writeState(state);
-  }
-
-  async clearCooldown(id: NativeCompactionHarnessId): Promise<void> {
-    const state = await this.readState();
-    if (id in state) {
-      delete state[id];
-      await this.writeState(state);
-    }
-  }
-
   private async probeSingle(id: NativeCompactionHarnessId): Promise<HarnessHealthReport> {
     const meta = HARNESS_META[id];
     const checkedAt = new Date(this.now()).toISOString();
@@ -506,14 +425,14 @@ export class HarnessHealthTracker {
     }
     const modelOptions = parseAgyModelOptions(res.stdout);
     const models = modelOptions.map((m) => m.id);
-    if (res.exitCode === 0 && models.length > 0) {
+    if (res.exitCode === 0) {
       return {
         id,
         ...meta,
         status: "ready",
         models,
         modelOptions,
-        reason: `${models.length} models available`,
+        reason: models.length > 0 ? `${models.length} models available` : "Authenticated",
         checkedAt,
       };
     }
@@ -529,43 +448,6 @@ export class HarnessHealthTracker {
   }
 
   async probeAll(): Promise<HarnessHealthReport[]> {
-    const [rawReports, cooldowns] = await Promise.all([
-      Promise.all(NATIVE_COMPACTION_HARNESSES.map((id) => this.probeSingle(id))),
-      this.readState(),
-    ]);
-
-    const nowMs = this.now();
-    let mutated = false;
-    const reports = rawReports.map((report): HarnessHealthReport => {
-      const entry = cooldowns[report.id];
-      if (!entry) return report;
-
-      if (entry.kind === "quota_exhausted" && entry.cooldownUntilMs !== undefined) {
-        if (entry.cooldownUntilMs <= nowMs) {
-          delete cooldowns[report.id];
-          mutated = true;
-          return report;
-        }
-        // Auth / not-installed errors from live probe take precedence over older quota cooldowns
-        if (report.status !== "ready") {
-          return report;
-        }
-        const minsLeft = Math.max(1, Math.ceil((entry.cooldownUntilMs - nowMs) / 60_000));
-        return {
-          ...report,
-          status: "quota_exhausted",
-          reason: `Quota exhausted (${minsLeft}m cooldown remaining): ${entry.detail}`,
-          fixHint: "Switch to another ready harness or reset cooldown manually",
-          cooldownUntil: new Date(entry.cooldownUntilMs).toISOString(),
-        };
-      }
-      return report;
-    });
-
-    if (mutated) {
-      await this.writeState(cooldowns);
-    }
-
-    return reports;
+    return Promise.all(NATIVE_COMPACTION_HARNESSES.map((id) => this.probeSingle(id)));
   }
 }

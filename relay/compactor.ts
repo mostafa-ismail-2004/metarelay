@@ -25,7 +25,6 @@ import {
   DEFAULT_THINKING_EFFORT,
   HarnessHealthTracker,
   THINKING_EFFORT_ORDER,
-  classifyHarnessFailure,
   type HarnessHealthReport,
   type NativeCompactionHarnessId,
   type ProbeRunner,
@@ -304,11 +303,6 @@ export class RelayService {
     return this.health.probeAll();
   }
 
-  async resetHarnessHealth(id: NativeCompactionHarnessId): Promise<HarnessHealthReport[]> {
-    await this.health.clearCooldown(id);
-    return this.health.probeAll();
-  }
-
   async listSessions(opts?: {
     harness?: RelayHarness | "all";
     limit?: number;
@@ -507,19 +501,12 @@ export class RelayService {
       result = await this.executor(invocation, opts.timeoutMs ?? 180_000);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      await this.health.recordFailure(chosenHarness, "error", msg);
       throw new Error(`AI compaction via "${chosenHarness}" failed: ${msg}`);
     }
 
     if (result.exitCode !== 0 || !result.output.trim()) {
       const detail = result.output.trim() || `exit ${result.exitCode ?? "null"}`;
-      const kind = classifyHarnessFailure(detail);
-      if (kind === "quota_exhausted" || kind === "auth_required") {
-        await this.health.recordFailure(chosenHarness, kind, detail);
-      }
-      throw new Error(
-        `AI compaction via "${chosenHarness}" failed (${kind}): ${detail}`,
-      );
+      throw new Error(`AI compaction via "${chosenHarness}" failed: ${detail}`);
     }
 
     const header = formatSessionHeader(

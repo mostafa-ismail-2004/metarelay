@@ -75,17 +75,6 @@ function formatClockTime(iso?: string): string {
   });
 }
 
-function formatCooldownRemaining(cooldownUntil: string | undefined, nowMs: number): string {
-  if (!cooldownUntil) return "";
-  const untilMs = Date.parse(cooldownUntil);
-  if (!Number.isFinite(untilMs)) return "";
-  const remainingSec = Math.max(0, Math.ceil((untilMs - nowMs) / 1000));
-  if (remainingSec <= 0) return "Expired";
-  const m = Math.floor(remainingSec / 60);
-  const s = remainingSec % 60;
-  return m > 0 ? `${m}m ${String(s).padStart(2, "0")}s` : `${s}s`;
-}
-
 function formatHandoffPrompt(id: string): string {
   return `Continue from MetaRelay handoff ${id} using the relay_pull MCP tool.`;
 }
@@ -106,8 +95,6 @@ function healthStatusLabel(status: HarnessHealthStatus): string {
       return "Ready";
     case "auth_required":
       return "Auth Required";
-    case "quota_exhausted":
-      return "Quota Cooldown";
     case "not_installed":
       return "Not Installed";
     case "error":
@@ -121,7 +108,6 @@ function healthStatusClass(status: HarnessHealthStatus): string {
       return "relay-status-badge relay-status--ready";
     case "auth_required":
       return "relay-status-badge relay-status--auth";
-    case "quota_exhausted":
     case "error":
       return "relay-status-badge relay-status--quota";
     case "not_installed":
@@ -135,7 +121,6 @@ function healthRowClass(status: HarnessHealthStatus): string {
       return "relay-readiness-row relay-readiness-row--ready";
     case "auth_required":
       return "relay-readiness-row relay-readiness-row--auth";
-    case "quota_exhausted":
     case "error":
       return "relay-readiness-row relay-readiness-row--quota";
     default:
@@ -162,7 +147,6 @@ function toCompactionReports(list: HostHarness[]): HarnessHealthReport[] {
       modelOptions: h.modelOptions,
       reason: h.reason,
       fixHint: h.fixHint,
-      cooldownUntil: h.cooldownUntil,
       checkedAt: h.checkedAt,
     }));
 }
@@ -188,8 +172,6 @@ export function RelayView({
   const [savingConfig, setSavingConfig] = useState(false);
 
   const [probingHarnesses, setProbingHarnesses] = useState(false);
-  const [resettingId, setResettingId] = useState<NativeCompactionHarnessId | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Native sessions catalog
   const [sessions, setSessions] = useState<RelaySessionSummary[]>([]);
@@ -235,26 +217,6 @@ export function RelayView({
     });
   }, [harnesses]);
 
-  const refreshHarnesses = useCallback(
-    async (notify = false) => {
-      setProbingHarnesses(true);
-      try {
-        const res = await metaRelayApi.getHarnesses();
-        onHarnessesChange(res.harnesses);
-        if (notify) {
-          const reports = toCompactionReports(res.harnesses);
-          const readyCount = reports.filter((h) => h.status === "ready").length;
-          onToast(`Checked harnesses (${readyCount}/${reports.length} ready)`);
-        }
-      } catch (err) {
-        setLoadError(describeLoadError(err));
-      } finally {
-        setProbingHarnesses(false);
-      }
-    },
-    [onHarnessesChange, onToast],
-  );
-
   const refreshRelayAll = useCallback(async () => {
     setProbingHarnesses(true);
     setLoadingSessions(true);
@@ -279,7 +241,7 @@ export function RelayView({
       const reports = toCompactionReports(harnessesRes.harnesses);
       const readyCount = reports.filter((h) => h.status === "ready").length;
       onToast(
-        `Refreshed — ${sessRes.sessions.length} session${sessRes.sessions.length === 1 ? "" : "s"}, ${readyCount}/${reports.length} compaction harnesses ready`,
+        `Refreshed — ${sessRes.sessions.length} session${sessRes.sessions.length === 1 ? "" : "s"}, ${readyCount} compaction harness${readyCount === 1 ? "" : "es"} ready`,
       );
     } catch (err) {
       setLoadError(describeLoadError(err));
@@ -325,18 +287,6 @@ export function RelayView({
     };
   }, []);
 
-  const hasActiveCooldown = useMemo(
-    () => harnesses.some((h) => h.status === "quota_exhausted" && h.cooldownUntil),
-    [harnesses],
-  );
-
-  useEffect(() => {
-    if (!hasActiveCooldown) return;
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [hasActiveCooldown]);
-
   // Validation for numeric preferences (matches mcp/config.ts Zod constraints)
   const parsedKeepTurns = Number(keepTurnsInput.trim());
   const keepTurnsError =
@@ -365,19 +315,6 @@ export function RelayView({
       onToast(err instanceof Error ? err.message : String(err));
     } finally {
       setSavingConfig(false);
-    }
-  }
-
-  async function handleResetHarness(id: NativeCompactionHarnessId) {
-    setResettingId(id);
-    try {
-      const res = await metaRelayApi.resetHarness(id);
-      onHarnessesChange(res.harnesses);
-      onToast(`${res.harness?.label ?? id} re-checked`);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setResettingId(null);
     }
   }
 
@@ -603,14 +540,7 @@ export function RelayView({
             : `Extracted ${result.turnCount} turns (${result.charCount.toLocaleString()} chars)`,
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setExtractError(msg);
-      if (
-        (err instanceof ApiError && err.status === 503) ||
-        /quota|auth|rate_limit|429|401|cooldown|unavailable/i.test(msg)
-      ) {
-        void refreshHarnesses(false);
-      }
+      setExtractError(err instanceof Error ? err.message : String(err));
     } finally {
       setExtracting(false);
     }
@@ -824,9 +754,7 @@ export function RelayView({
               <Icon name="terminal" />
             </span>
           </div>
-          <strong>
-            {readyHarnesses.length} / {harnesses.length || 3}
-          </strong>
+          <strong>{readyHarnesses.length}</strong>
           <small>
             {readyHarnesses.length > 0
               ? readyHarnesses.map((h) => h.label).join(", ")
@@ -922,7 +850,7 @@ export function RelayView({
           <div className="panel-head">
             <div>
               <h2>Compaction Harnesses</h2>
-              <p>Live auth and quota availability for AI compaction.</p>
+              <p>Live authentication status for AI compaction.</p>
             </div>
             <span className="ws-row-meta">Checked {checkedAtLabel}</span>
           </div>
@@ -935,59 +863,41 @@ export function RelayView({
                   : "No compaction harnesses available."}
               </p>
             ) : (
-              harnesses.map((h) => {
-                const cooldownRem =
-                  h.status === "quota_exhausted"
-                    ? formatCooldownRemaining(h.cooldownUntil, nowMs)
-                    : "";
-                return (
-                  <div key={h.id} className={healthRowClass(h.status)}>
-                    <div className="relay-readiness-left">
-                      <div className="relay-readiness-title">
-                        <strong>{h.label}</strong>
-                        <span className="ws-tag">{h.provider}</span>
-                      </div>
-                      <div className="relay-readiness-sub">
-                        {h.status === "ready" ? (
-                          <span>
-                            {(() => {
-                              const count = h.models.filter(
-                                (m) => m.trim().toLowerCase() !== "default",
-                              ).length;
-                              return count > 0
-                                ? `${count} model${count === 1 ? "" : "s"} detected`
-                                : "Authenticated and ready";
-                            })()}
-                          </span>
-                        ) : (
-                          <span>
-                            {h.reason ?? healthStatusLabel(h.status)}
-                            {h.fixHint ? ` — ${h.fixHint}` : ""}
-                          </span>
-                        )}
-                      </div>
+              harnesses.map((h) => (
+                <div key={h.id} className={healthRowClass(h.status)}>
+                  <div className="relay-readiness-left">
+                    <div className="relay-readiness-title">
+                      <strong>{h.label}</strong>
+                      <span className="ws-tag">{h.provider}</span>
                     </div>
-
-                    <div className="relay-readiness-right">
-                      <span className={healthStatusClass(h.status)}>
-                        {h.status === "quota_exhausted" && cooldownRem
-                          ? `Cooldown (${cooldownRem})`
-                          : healthStatusLabel(h.status)}
-                      </span>
-                      {h.status === "quota_exhausted" && (
-                        <button
-                          type="button"
-                          className="button relay-reset-btn"
-                          disabled={resettingId === h.id}
-                          onClick={() => void handleResetHarness(h.id)}
-                        >
-                          {resettingId === h.id ? "Resetting…" : "Reset"}
-                        </button>
+                    <div className="relay-readiness-sub">
+                      {h.status === "ready" ? (
+                        <span>
+                          {(() => {
+                            const count = h.models.filter(
+                              (m) => m.trim().toLowerCase() !== "default",
+                            ).length;
+                            return count > 0
+                              ? `${count} model${count === 1 ? "" : "s"} detected`
+                              : "Authenticated";
+                          })()}
+                        </span>
+                      ) : (
+                        <span>
+                          {h.reason ?? healthStatusLabel(h.status)}
+                          {h.fixHint ? ` — ${h.fixHint}` : ""}
+                        </span>
                       )}
                     </div>
                   </div>
-                );
-              })
+
+                  <div className="relay-readiness-right">
+                    <span className={healthStatusClass(h.status)}>
+                      {healthStatusLabel(h.status)}
+                    </span>
+                  </div>
+                </div>
+              ))
             )}
           </div>
         </article>

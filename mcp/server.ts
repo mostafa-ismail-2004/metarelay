@@ -171,6 +171,7 @@ export async function createMetaRelayDaemon(options?: {
         const status: HarnessHealthStatus = report?.status ?? "error";
         return {
           ...detected,
+          installed: detected.detected || status !== "not_installed",
           label: report?.label ?? detected.name,
           provider: report?.provider ?? "",
           supportsCompaction: true,
@@ -181,7 +182,6 @@ export async function createMetaRelayDaemon(options?: {
           modelOptions: report?.modelOptions,
           reason: report?.reason,
           fixHint: report?.fixHint,
-          cooldownUntil: report?.cooldownUntil,
           checkedAt: report?.checkedAt ?? nowIso,
         };
       }
@@ -208,6 +208,7 @@ export async function createMetaRelayDaemon(options?: {
 
       return {
         ...detected,
+        installed: detected.detected || openclawStatus !== "not_installed",
         label: "OpenClaw",
         provider: "Local Gateway",
         supportsCompaction: false,
@@ -228,7 +229,6 @@ export async function createMetaRelayDaemon(options?: {
     upstreams,
     proxy,
     scanHarnesses: async () => buildUnifiedHarnesses(await relay.getHarnessHealth()),
-    resetHarness: async (id) => buildUnifiedHarnesses(await relay.resetHarnessHealth(id)),
     syncHarnessesNow: async () => {
       lastHarnessSync = await syncAllHarnesses(`${config.baseUrl}/mcp`);
       await writeRuntimeState(config.runtimeFile, {

@@ -23,7 +23,6 @@ import {
 } from "../extractors.js";
 import {
   HarnessHealthTracker,
-  classifyHarnessFailure,
   parseAgyModelOptions,
   type ProbeRunner,
 } from "../health.js";
@@ -417,12 +416,13 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
     const restJson = (await restCfg.json()) as { relay: { mode: string } };
     assert.equal(restJson.relay.mode, "compact");
 
-    // Verify GET /api/harnesses & POST /api/harnesses/:id/reset
+    // Verify GET /api/harnesses
     const harnessesRes = await fetch(`${baseUrl}/api/harnesses`);
     assert.equal(harnessesRes.status, 200);
     const harnessesJson = (await harnessesRes.json()) as {
       harnesses: Array<{
         id: string;
+        installed: boolean;
         status: string;
         ready: boolean;
         supportsCompaction: boolean;
@@ -435,25 +435,17 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
     const compactionHarnesses = harnessesJson.harnesses.filter((h) => h.supportsCompaction);
     assert.equal(compactionHarnesses.length, 3);
     assert.ok(compactionHarnesses.every((h) => h.status === "ready" && h.ready === true));
-
-    const resetRes = await fetch(`${baseUrl}/api/harnesses/codex/reset`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
-    assert.equal(resetRes.status, 200);
   } finally {
     await transport.close();
     await daemon.stop();
   }
 });
 
-test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harness, and records quota exhaustion", async () => {
+test("HarnessHealthTracker checks auth availability, rejects unauthenticated harnesses, and surfaces runtime errors as-is", async () => {
   const tmp = await makeTempDir();
   const roots = await seedMockHarnessSessions(tmp);
   const config = resolveConfig({ homeDir: path.join(tmp, "home") });
 
-  let nowMs = 1_700_000_000_000;
   const probeRunner: ProbeRunner = async (command) => {
     if (command === "codex") {
       return { exitCode: 0, stdout: "Logged in using ChatGPT", stderr: "" };
@@ -471,7 +463,6 @@ test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harne
   const health = new HarnessHealthTracker({
     stateFile: config.harnessHealthFile,
     runner: probeRunner,
-    now: () => nowMs,
   });
 
   const initial = await health.probeAll();
@@ -479,9 +470,6 @@ test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harne
   assert.equal(initial.find((h) => h.id === "claude")?.status, "auth_required");
   assert.equal(initial.find((h) => h.id === "agy")?.status, "ready");
   assert.deepEqual(initial.find((h) => h.id === "agy")?.models, ["gemini-4-neon"]);
-
-  assert.equal(classifyHarnessFailure("HTTP 429 insufficient_quota"), "quota_exhausted");
-  assert.equal(classifyHarnessFailure("401 unauthorized token expired"), "auth_required");
 
   const service = new RelayService({
     config,
@@ -518,7 +506,7 @@ test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harne
     /auth_required/,
   );
 
-  // Mid-flight 429 on selected `agy` records quota cooldown cleanly
+  // Mid-flight error on selected `agy` surfaces as-is without putting `agy` in a cooldown
   await assert.rejects(
     () =>
       service.extract({
@@ -527,12 +515,12 @@ test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harne
         compactionHarness: "agy",
         keepRecentTurns: 2,
       }),
-    /quota_exhausted/,
+    /Error 429: quota_exceeded for gemini/,
   );
 
-  // Subsequent probeAll surfaces `agy` as quota_exhausted until cooldown expires
-  const afterQuota = await health.probeAll();
-  assert.equal(afterQuota.find((h) => h.id === "agy")?.status, "quota_exhausted");
+  // Subsequent probeAll still sees `agy` as authenticated/ready
+  const afterError = await health.probeAll();
+  assert.equal(afterError.find((h) => h.id === "agy")?.status, "ready");
 
   // User picks healthy `codex` explicitly
   const okRes = await service.extract({
@@ -543,10 +531,6 @@ test("HarnessHealthTracker probes auth/models, rejects omitted/problematic harne
   });
   assert.equal(okRes.compactionHarness, "codex");
   assert.match(okRes.content, /Compacted via Codex/);
-
-  nowMs += 16 * 60_000;
-  const expired = await health.probeAll();
-  assert.equal(expired.find((h) => h.id === "agy")?.status, "ready");
 });
 
 test("Oversize raw session (>200k chars) blocks handoff with ready harnesses, allows preview, and compacts cleanly", async () => {

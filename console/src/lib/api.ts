@@ -17,6 +17,7 @@ export interface HostHarness {
   provider: string;
   configPath: string;
   detected: boolean;
+  installed: boolean;
   synced: boolean;
   supportsCompaction: boolean;
   compactionId?: NativeCompactionHarnessId;
@@ -26,7 +27,6 @@ export interface HostHarness {
   modelOptions?: HarnessModelOption[];
   reason?: string;
   fixHint?: string;
-  cooldownUntil?: string;
   checkedAt: string;
 }
 
@@ -243,7 +243,6 @@ export type HarnessHealthStatus =
   | "ready"
   | "not_installed"
   | "auth_required"
-  | "quota_exhausted"
   | "error";
 
 export interface HarnessModelOption {
@@ -262,7 +261,6 @@ export interface HarnessHealthReport {
   modelOptions?: HarnessModelOption[];
   reason?: string;
   fixHint?: string;
-  cooldownUntil?: string;
   checkedAt: string;
 }
 
@@ -357,16 +355,6 @@ export const metaRelayApi = {
   getHealth: () => jsonFetch<HealthResponse>("/api/health"),
   getHarnesses: () =>
     jsonFetch<{ mcpEndpoint: string; harnesses: HostHarness[] }>("/api/harnesses"),
-  resetHarness: (id: NativeCompactionHarnessId | "antigravity") =>
-    jsonFetch<{
-      ok: boolean;
-      mcpEndpoint: string;
-      harness?: HostHarness;
-      harnesses: HostHarness[];
-    }>(`/api/harnesses/${encodeURIComponent(id)}/reset`, {
-      method: "POST",
-      body: "{}",
-    }),
   getPresets: () => jsonFetch<{ presets: McpPreset[] }>("/api/mcp/presets"),
   getServers: () => jsonFetch<{ servers: ServerSummary[] }>("/api/mcp/servers"),
   quickConnectPreset: (presetId: string) =>

@@ -41,7 +41,7 @@ function handleRelayError(err: unknown): { status: number; body: Record<string, 
   if (/unknown harness|expected|invalid|required|requires selecting/i.test(msg)) {
     return { status: 400, body: { error: msg } };
   }
-  if (/no ready native compaction harness|auth_required|quota_exhausted|not_installed/i.test(msg)) {
+  if (/no ready native compaction harness|auth_required|not_installed/i.test(msg)) {
     return { status: 503, body: { error: msg } };
   }
   return { status: 500, body: { error: msg } };

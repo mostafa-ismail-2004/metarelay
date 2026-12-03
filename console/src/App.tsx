@@ -211,6 +211,11 @@ export function App() {
     }
   }, [refreshAll, showToast]);
 
+  const installedHarnesses = useMemo(
+    () => hostHarnesses.filter((h) => h.installed),
+    [hostHarnesses],
+  );
+
   const connectedCount = useMemo(
     () => servers.filter((s) => s.runtime.status === "connected").length,
     [servers],
@@ -512,21 +517,10 @@ export function App() {
 
         <div className="sidebar-bottom">
           <div className="harnesses">
-            <p className="eyebrow">Harnesses</p>
+            <p className="eyebrow">Detected Harnesses</p>
             <div className="chips">
-              {hostHarnesses.length > 0 ? (
-                hostHarnesses.map((h) => (
-                  <span
-                    key={h.id}
-                    title={`${h.name} — ${h.ready ? "Active & ready" : h.reason || h.status.replace(/_/g, " ")}`}
-                  >
-                    <i
-                      className={`harness-dot ${h.ready ? "is-ready" : "is-inactive"}`}
-                      aria-hidden="true"
-                    />
-                    {h.name}
-                  </span>
-                ))
+              {installedHarnesses.length > 0 ? (
+                installedHarnesses.map((h) => <span key={h.id}>{h.name}</span>)
               ) : (
                 <span>{harnessesLoading ? "Scanning…" : "None detected"}</span>
               )}

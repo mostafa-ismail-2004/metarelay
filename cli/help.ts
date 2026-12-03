@@ -338,7 +338,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
   "relay:harnesses": {
     usage: "metarelay relay harnesses [--json]",
     summary:
-      "Probe installed native-provider harnesses (codex, claude, agy), auth status, available models, and quota cooldowns.",
+      "Probe installed native-provider harnesses (codex, claude, agy) for auth status and available models.",
   },
   "relay:list": {
     usage: "metarelay relay list [--harness <all|codex|claude|openclaw|antigravity|agy>] [--limit <n>] [--json]",

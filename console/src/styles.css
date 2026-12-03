@@ -245,24 +245,6 @@ nav button[aria-current="page"]::before {
 .chips span { background: var(--rail-card); color: var(--nav-text); }
 .chips span:hover { border-color: var(--accent-border); background: var(--surface); transform: translateY(-1px); }
 
-.harness-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.harness-dot.is-ready {
-  background: #22c55e;
-  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
-}
-.harness-dot.is-inactive {
-  background: #94a3b8;
-  opacity: 0.7;
-}
-[data-theme="dark"] .harness-dot.is-inactive {
-  background: #64748b;
-}
-
 .daemon {
   display: grid; gap: 8px; padding: 13px; background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); font-size: 13px;

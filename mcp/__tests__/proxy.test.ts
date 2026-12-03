@@ -291,6 +291,7 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
         id: string;
         name: string;
         detected: boolean;
+        installed: boolean;
         synced: boolean;
         status: string;
         ready: boolean;
@@ -303,6 +304,7 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
       ["codex", "claude", "openclaw", "antigravity"],
     );
     assert.ok(harnessesRes.harnesses.every((h) => h.status === "ready" && h.ready === true));
+    assert.ok(harnessesRes.harnesses.every((h) => h.installed === true));
     assert.equal(
       harnessesRes.harnesses.find((h) => h.id === "openclaw")?.supportsCompaction,
       false,
