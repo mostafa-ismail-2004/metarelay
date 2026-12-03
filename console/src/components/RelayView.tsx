@@ -160,7 +160,6 @@ export function RelayView({
     mode: "raw",
     keepRecentTurns: 4,
   });
-  const [prefMode, setPrefMode] = useState<RelayMode>("raw");
   const [keepTurnsInput, setKeepTurnsInput] = useState("4");
   const [savingConfig, setSavingConfig] = useState(false);
 
@@ -257,7 +256,6 @@ export function RelayView({
         ]);
         if (!active) return;
         setSavedConfig(cfgRes.relay);
-        setPrefMode(cfgRes.relay.mode);
         setKeepTurnsInput(String(cfgRes.relay.keepRecentTurns));
         setExtractMode(cfgRes.relay.mode);
         setSessions(sessRes.sessions);
@@ -283,26 +281,22 @@ export function RelayView({
   // Validation for numeric preferences (matches mcp/config.ts Zod constraints)
   const parsedKeepTurns = Number(keepTurnsInput.trim());
   const keepTurnsError =
-    prefMode === "compact" && (!Number.isInteger(parsedKeepTurns) || parsedKeepTurns < 0 || parsedKeepTurns > 20)
+    !Number.isInteger(parsedKeepTurns) || parsedKeepTurns < 0 || parsedKeepTurns > 20
       ? "Enter an integer between 0 and 20"
       : null;
 
   const prefsDirty =
-    prefMode !== savedConfig.mode ||
-    (prefMode === "compact" && keepTurnsInput.trim() !== String(savedConfig.keepRecentTurns));
+    keepTurnsInput.trim() !== String(savedConfig.keepRecentTurns);
 
   async function handleSavePrefs() {
     if (keepTurnsError || !prefsDirty) return;
     setSavingConfig(true);
     try {
       const res = await metaRelayApi.updateRelayConfig({
-        mode: prefMode,
-        ...(prefMode === "compact" ? { keepRecentTurns: parsedKeepTurns } : {}),
+        keepRecentTurns: parsedKeepTurns,
       });
       setSavedConfig(res.relay);
-      setPrefMode(res.relay.mode);
       setKeepTurnsInput(String(res.relay.keepRecentTurns));
-      setExtractMode(res.relay.mode);
       onToast("Saved relay preferences");
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err));
@@ -765,13 +759,13 @@ export function RelayView({
 
         <div className="metric">
           <div className="metric-top">
-            Saved Default Mode
+            AI Compaction Preferences
             <span className="metric-icon">
               <Icon name="sliders" />
             </span>
           </div>
-          <strong>{savedConfig.mode === "raw" ? "Raw" : "AI Compact"}</strong>
-          <small>{savedConfig.mode === "compact" ? `Keep ${savedConfig.keepRecentTurns} recent turns verbatim` : "All chat turns preserved"}</small>
+          <strong>{savedConfig.keepRecentTurns} turns</strong>
+          <small>Kept verbatim after compaction</small>
         </div>
 
         <div className="metric">
@@ -792,51 +786,18 @@ export function RelayView({
 
       {/* Saved Preferences & Native Compaction Harnesses Readiness */}
       <div className="relay-setup-grid">
-        {/* Saved Relay Preferences */}
+        {/* Preferences for AI Compaction */}
         <article className="panel">
           <div className="panel-head">
             <div className="ws-inline">
               <span className="ws-square">
                 <Icon name="sliders" />
               </span>
-              <h2>Saved Relay Preferences</h2>
+              <h2>Preferences for AI Compaction</h2>
             </div>
           </div>
 
           <div className="ws-panel-body relay-prefs-body">
-            <div>
-              <span className="relay-field-label" id="relay-pref-mode-label">
-                Default Extraction Mode
-              </span>
-              <div
-                className="relay-segmented relay-segmented--full"
-                role="group"
-                aria-labelledby="relay-pref-mode-label"
-              >
-                <button
-                  type="button"
-                  className={`relay-segmented-btn ${prefMode === "raw" ? "is-active" : ""}`}
-                  aria-pressed={prefMode === "raw"}
-                  disabled={savingConfig}
-                  onClick={() => setPrefMode("raw")}
-                >
-                  <Icon name="file" />
-                  Raw
-                </button>
-                <button
-                  type="button"
-                  className={`relay-segmented-btn ${prefMode === "compact" ? "is-active" : ""}`}
-                  aria-pressed={prefMode === "compact"}
-                  disabled={savingConfig}
-                  onClick={() => setPrefMode("compact")}
-                >
-                  <Icon name="zap" />
-                  AI Compact
-                </button>
-              </div>
-            </div>
-
-            {prefMode === "compact" && (
             <label className="field">
               Keep Recent Turns Verbatim
               <input
@@ -850,7 +811,6 @@ export function RelayView({
               {keepTurnsError && <span className="error-text">{keepTurnsError}</span>}
               <small className="muted">Summarize older turns and keep these recent turns unchanged.</small>
             </label>
-            )}
 
             <div className="relay-prefs-footer">
               <div className="ws-inline">
