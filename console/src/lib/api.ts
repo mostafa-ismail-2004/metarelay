@@ -10,6 +10,14 @@ export interface HealthResponse {
   activeSessions: number;
 }
 
+export interface HostHarness {
+  id: "codex" | "claude" | "openclaw" | "antigravity";
+  name: string;
+  configPath: string;
+  detected: boolean;
+  synced: boolean;
+}
+
 export interface McpPreset {
   id: string;
   name: string;
@@ -335,6 +343,8 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const metaRelayApi = {
   getHealth: () => jsonFetch<HealthResponse>("/api/health"),
+  getHarnesses: () =>
+    jsonFetch<{ mcpEndpoint: string; harnesses: HostHarness[] }>("/api/harnesses"),
   getPresets: () => jsonFetch<{ presets: McpPreset[] }>("/api/mcp/presets"),
   getServers: () => jsonFetch<{ servers: ServerSummary[] }>("/api/mcp/servers"),
   quickConnectPreset: (presetId: string) =>

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import type { MetaRelayConfig } from "./config.js";
-import type { HarnessSyncResult } from "./harness-sync.js";
+import type { DetectedHarness, HarnessSyncResult } from "./harness-sync.js";
 import { KNOWN_MCP_PRESETS, findPresetById } from "./presets.js";
 import {
   upsertServerInputSchema,
@@ -41,11 +41,11 @@ export function mountManagementApi(
     registry: McpRegistry;
     upstreams: UpstreamManager;
     proxy: MetaRelayProxyServer;
-    getHarnesses: () => HarnessSyncResult[];
+    scanHarnesses: () => Promise<DetectedHarness[]>;
     syncHarnessesNow: () => Promise<HarnessSyncResult[]>;
   },
 ): void {
-  const { config, instanceId, registry, upstreams, proxy, getHarnesses, syncHarnessesNow } = deps;
+  const { config, instanceId, registry, upstreams, proxy, scanHarnesses, syncHarnessesNow } = deps;
 
   app.get("/api/health", async () => {
     const snapshots = await upstreams.getAllSnapshots();
@@ -63,13 +63,12 @@ export function mountManagementApi(
       totalServers: snapshots.length,
       totalTools,
       activeSessions: proxy.activeSessionCount,
-      harnesses: getHarnesses(),
     };
   });
 
   app.get("/api/harnesses", async () => ({
     mcpEndpoint: `${config.baseUrl}/mcp`,
-    harnesses: getHarnesses(),
+    harnesses: await scanHarnesses(),
   }));
 
   app.post("/api/harnesses/sync", async () => {

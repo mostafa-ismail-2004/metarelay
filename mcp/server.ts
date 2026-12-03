@@ -25,6 +25,7 @@ import { mountManagementApi } from "./api.js";
 import { resolveConfig, type MetaRelayConfig } from "./config.js";
 import {
   removeRuntimeState,
+  scanInstalledHarnesses,
   syncAllHarnesses,
   writeRuntimeState,
   type HarnessSyncResult,
@@ -145,7 +146,7 @@ export async function createMetaRelayDaemon(options?: {
     registry,
     upstreams,
     proxy,
-    getHarnesses: () => lastHarnessSync,
+    scanHarnesses: () => scanInstalledHarnesses(`${config.baseUrl}/mcp`),
     syncHarnessesNow: async () => {
       lastHarnessSync = await syncAllHarnesses(`${config.baseUrl}/mcp`);
       await writeRuntimeState(config.runtimeFile, {

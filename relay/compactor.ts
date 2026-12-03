@@ -128,7 +128,7 @@ export function renderRawRelay(
   session: RelaySessionSummary,
   turns: RelayTurn[],
 ): string {
-  const header = formatSessionHeader(session, "Raw Verbatim");
+  const header = formatSessionHeader(session, "Raw");
   if (turns.length === 0) {
     return `${header}\n\n_(No user or assistant turns recorded in this session.)_`;
   }

@@ -149,7 +149,13 @@ function describeLoadError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
+export function RelayView({
+  onToast,
+  onRefreshHostHarnesses,
+}: {
+  onToast: (msg: string) => void;
+  onRefreshHostHarnesses?: () => Promise<void>;
+}) {
   // Preferences & live harness readiness
   const [savedConfig, setSavedConfig] = useState<RelayConfig>({
     mode: "raw",
@@ -226,30 +232,41 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
     [applyHarnesses, onToast],
   );
 
-  const refreshSessions = useCallback(
-    async (notify = false) => {
-      setLoadingSessions(true);
-      try {
-        const res = await metaRelayApi.listRelaySessions({ harness: "all", limit: 150 });
-        setSessions(res.sessions);
-        setSelectedKey((prev) => {
-          if (prev && res.sessions.some((s) => `${s.harness}:${s.sessionId}` === prev)) {
-            return prev;
-          }
-          return res.sessions[0] ? `${res.sessions[0].harness}:${res.sessions[0].sessionId}` : null;
-        });
-        setLoadError(null);
-        if (notify) {
-          onToast(`Loaded ${res.sessions.length} session${res.sessions.length === 1 ? "" : "s"}`);
+  const refreshRelayAll = useCallback(async () => {
+    setProbingHarnesses(true);
+    setLoadingSessions(true);
+    try {
+      const [healthRes, sessRes, handoffsRes] = await Promise.all([
+        metaRelayApi.getRelayHarnesses(),
+        metaRelayApi.listRelaySessions({ harness: "all", limit: 150 }),
+        metaRelayApi.listRelayHandoffs().catch(() => ({ handoffs: [] as RelayHandoffSummary[] })),
+        onRefreshHostHarnesses?.(),
+      ]);
+      applyHarnesses(healthRes.harnesses);
+      setSessions(sessRes.sessions);
+      setHandoffs(handoffsRes.handoffs);
+      setSelectedKey((prev) => {
+        if (prev && sessRes.sessions.some((s) => `${s.harness}:${s.sessionId}` === prev)) {
+          return prev;
         }
-      } catch (err) {
-        setLoadError(describeLoadError(err));
-      } finally {
-        setLoadingSessions(false);
-      }
-    },
-    [onToast],
-  );
+        return sessRes.sessions[0]
+          ? `${sessRes.sessions[0].harness}:${sessRes.sessions[0].sessionId}`
+          : null;
+      });
+      setLoadError(null);
+      const readyCount = healthRes.harnesses.filter((h) => h.status === "ready").length;
+      onToast(
+        `Refreshed — ${sessRes.sessions.length} session${sessRes.sessions.length === 1 ? "" : "s"}, ${readyCount}/${healthRes.harnesses.length} harnesses ready`,
+      );
+    } catch (err) {
+      setLoadError(describeLoadError(err));
+    } finally {
+      setProbingHarnesses(false);
+      setLoadingSessions(false);
+    }
+  }, [applyHarnesses, onRefreshHostHarnesses, onToast]);
+
+  const refreshing = probingHarnesses || loadingSessions;
 
   useEffect(() => {
     let active = true;
@@ -738,21 +755,12 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
         <div className="ws-inline">
           <button
             type="button"
-            className={`button ${probingHarnesses ? "relay-busy" : ""}`}
-            disabled={probingHarnesses}
-            onClick={() => void refreshHarnesses(true)}
+            className={`button ${refreshing ? "relay-busy" : ""}`}
+            disabled={refreshing}
+            onClick={() => void refreshRelayAll()}
           >
             <Icon name="reconnect" />
-            {probingHarnesses ? "Checking…" : "Re-check Harnesses"}
-          </button>
-          <button
-            type="button"
-            className={`button ${loadingSessions ? "relay-busy" : ""}`}
-            disabled={loadingSessions}
-            onClick={() => void refreshSessions(true)}
-          >
-            <Icon name="reconnect" />
-            {loadingSessions ? "Refreshing…" : "Refresh Sessions"}
+            {refreshing ? "Refreshing…" : "Refresh"}
           </button>
         </div>
       </div>
@@ -785,7 +793,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
               <Icon name="sliders" />
             </span>
           </div>
-          <strong>{savedConfig.mode === "raw" ? "Raw Verbatim" : "AI Compact"}</strong>
+          <strong>{savedConfig.mode === "raw" ? "Raw" : "AI Compact"}</strong>
           <small>Keep {savedConfig.keepRecentTurns} recent turns</small>
         </div>
 
@@ -838,7 +846,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                   onClick={() => setPrefMode("raw")}
                 >
                   <Icon name="file" />
-                  Raw Verbatim
+                  Raw
                 </button>
                 <button
                   type="button"
@@ -1123,7 +1131,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                         setStagedHandoff(null);
                       }}
                     >
-                      Raw Verbatim
+                      Raw
                     </button>
                     <button
                       type="button"
@@ -1510,10 +1518,10 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                   <span className="ws-row-meta">
                     {extractResult
                       ? extractResult.mode === "raw"
-                        ? "Raw Verbatim"
+                        ? "Raw"
                         : `AI Compact${extractResult.compactionHarness ? ` via ${extractResult.compactionHarness}` : ""}${extractResult.compactionModel ? ` / ${extractResult.compactionModel}` : ""}${extractResult.compactionEffort ? ` (${formatEffortLabel(extractResult.compactionEffort)})` : ""}`
                       : extractMode === "raw"
-                        ? "Raw Verbatim"
+                        ? "Raw"
                         : "AI Compact"}
                   </span>
                 </div>
@@ -1641,7 +1649,7 @@ export function RelayView({ onToast }: { onToast: (msg: string) => void }) {
                           {HARNESS_DISPLAY_NAMES[h.sourceHarness]}
                         </span>
                         <span className="badge">
-                          {h.mode === "raw" ? "Raw Verbatim" : "AI Compact"}
+                          {h.mode === "raw" ? "Raw" : "AI Compact"}
                         </span>
                         {h.compactionHarness && (
                           <span className="ws-tag">

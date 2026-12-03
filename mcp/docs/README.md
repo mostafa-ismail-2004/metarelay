@@ -95,8 +95,8 @@ All writes are atomic (`temp file → rename`) and preserve existing file permis
 
 | Method & Path | Purpose |
 | --- | --- |
-| `GET /api/health` | Daemon status, active MCP endpoint, tool/server counts, and harness sync summary. |
-| `GET /api/harnesses` | List detected harnesses and sync status. |
+| `GET /api/health` | Daemon status, active MCP endpoint, and tool/server counts. |
+| `GET /api/harnesses` | Live read-only scan of harnesses installed on the host machine and their sync status. |
 | `POST /api/harnesses/sync` | Trigger an immediate harness config sync. |
 | `GET /api/mcp/presets` | Built-in catalog of known MCP servers (with `installed` flag). |
 | `GET /api/mcp/servers` | All registered servers with masked config views and live runtime status/tools. |

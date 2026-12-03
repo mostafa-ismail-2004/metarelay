@@ -5,12 +5,15 @@ import path from "node:path";
 
 export type HarnessId = "codex" | "claude" | "openclaw" | "antigravity";
 
-export interface HarnessSyncResult {
+export interface DetectedHarness {
   id: HarnessId;
   name: string;
   configPath: string;
   detected: boolean;
   synced: boolean;
+}
+
+export interface HarnessSyncResult extends DetectedHarness {
   changed: boolean;
   error?: string;
 }
@@ -255,6 +258,136 @@ export async function syncAllHarnesses(
   ]);
 
   return results;
+}
+
+async function readJsonObject(filePath: string): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await fsp.readFile(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Performs a live, read-only scan of supported AI harnesses on the host machine
+ * and checks whether each harness's MCP configuration points to `mcpUrl`.
+ */
+export async function scanInstalledHarnesses(
+  mcpUrl: string,
+  paths: HarnessPaths = defaultHarnessPaths(),
+): Promise<DetectedHarness[]> {
+  const checkCodex = async (): Promise<DetectedHarness> => {
+    const detected =
+      fs.existsSync(paths.codexConfig) || fs.existsSync(path.dirname(paths.codexConfig));
+    let synced = false;
+    if (detected && fs.existsSync(paths.codexConfig)) {
+      try {
+        const raw = await fsp.readFile(paths.codexConfig, "utf8");
+        synced = !upsertCodexToml(raw, mcpUrl).changed;
+      } catch {
+        synced = false;
+      }
+    }
+    return {
+      id: "codex",
+      name: "Codex",
+      configPath: paths.codexConfig,
+      detected,
+      synced,
+    };
+  };
+
+  const checkClaude = async (): Promise<DetectedHarness> => {
+    const claudeDir = path.join(path.dirname(paths.claudeConfig), ".claude");
+    const detected = fs.existsSync(paths.claudeConfig) || fs.existsSync(claudeDir);
+    let synced = false;
+    if (detected && fs.existsSync(paths.claudeConfig)) {
+      const obj = await readJsonObject(paths.claudeConfig);
+      const servers =
+        obj?.mcpServers && typeof obj.mcpServers === "object" && !Array.isArray(obj.mcpServers)
+          ? (obj.mcpServers as Record<string, unknown>)
+          : null;
+      const entry =
+        servers?.metarelay &&
+        typeof servers.metarelay === "object" &&
+        !Array.isArray(servers.metarelay)
+          ? (servers.metarelay as Record<string, unknown>)
+          : null;
+      synced = entry?.type === "http" && entry?.url === mcpUrl;
+    }
+    return {
+      id: "claude",
+      name: "Claude Code",
+      configPath: paths.claudeConfig,
+      detected,
+      synced,
+    };
+  };
+
+  const checkOpenClaw = async (): Promise<DetectedHarness> => {
+    const detected =
+      fs.existsSync(paths.openclawConfig) || fs.existsSync(path.dirname(paths.openclawConfig));
+    let synced = false;
+    if (detected && fs.existsSync(paths.openclawConfig)) {
+      const obj = await readJsonObject(paths.openclawConfig);
+      const mcp =
+        obj?.mcp && typeof obj.mcp === "object" && !Array.isArray(obj.mcp)
+          ? (obj.mcp as Record<string, unknown>)
+          : null;
+      const servers =
+        mcp?.servers && typeof mcp.servers === "object" && !Array.isArray(mcp.servers)
+          ? (mcp.servers as Record<string, unknown>)
+          : null;
+      const entry =
+        servers?.metarelay &&
+        typeof servers.metarelay === "object" &&
+        !Array.isArray(servers.metarelay)
+          ? (servers.metarelay as Record<string, unknown>)
+          : null;
+      synced = entry?.transport === "streamable-http" && entry?.url === mcpUrl;
+    }
+    return {
+      id: "openclaw",
+      name: "OpenClaw",
+      configPath: paths.openclawConfig,
+      detected,
+      synced,
+    };
+  };
+
+  const checkAntigravity = async (): Promise<DetectedHarness> => {
+    const detected =
+      fs.existsSync(paths.antigravityConfig) ||
+      fs.existsSync(path.dirname(paths.antigravityConfig));
+    let synced = false;
+    if (detected && fs.existsSync(paths.antigravityConfig)) {
+      const obj = await readJsonObject(paths.antigravityConfig);
+      const servers =
+        obj?.mcpServers && typeof obj.mcpServers === "object" && !Array.isArray(obj.mcpServers)
+          ? (obj.mcpServers as Record<string, unknown>)
+          : null;
+      const entry =
+        servers?.metarelay &&
+        typeof servers.metarelay === "object" &&
+        !Array.isArray(servers.metarelay)
+          ? (servers.metarelay as Record<string, unknown>)
+          : null;
+      synced = entry?.serverUrl === mcpUrl;
+    }
+    return {
+      id: "antigravity",
+      name: "Antigravity",
+      configPath: paths.antigravityConfig,
+      detected,
+      synced,
+    };
+  };
+
+  return Promise.all([checkCodex(), checkClaude(), checkOpenClaw(), checkAntigravity()]);
 }
 
 export interface RuntimeState {

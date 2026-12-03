@@ -258,15 +258,27 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
     });
     assert.equal(remoteRes.status, 201, await remoteRes.clone().text());
 
-    // Verify /api/health & /api/mcp/presets
-    const health = (await (await fetch(`${daemon.config.baseUrl}/api/health`)).json()) as {
-      ok: boolean;
-      connectedServers: number;
-      totalTools: number;
-    };
+    // Verify /api/health, /api/harnesses & /api/mcp/presets
+    const health = (await (await fetch(`${daemon.config.baseUrl}/api/health`)).json()) as Record<
+      string,
+      unknown
+    >;
     assert.equal(health.ok, true);
     assert.equal(health.connectedServers, 2);
     assert.equal(health.totalTools, 3);
+    assert.equal("harnesses" in health, false);
+
+    const harnessesRes = (await (
+      await fetch(`${daemon.config.baseUrl}/api/harnesses`)
+    ).json()) as {
+      mcpEndpoint: string;
+      harnesses: Array<{ id: string; name: string; detected: boolean; synced: boolean }>;
+    };
+    assert.equal(harnessesRes.mcpEndpoint, `${daemon.config.baseUrl}/mcp`);
+    assert.deepEqual(
+      harnessesRes.harnesses.map((h) => h.id),
+      ["codex", "claude", "openclaw", "antigravity"],
+    );
 
     const presetsRes = (await (
       await fetch(`${daemon.config.baseUrl}/api/mcp/presets`)

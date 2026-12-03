@@ -31,7 +31,7 @@ const RELAY_TOOLS: Tool[] = [
   {
     name: "relay_extract",
     description:
-      "Extract conversation context from a native Codex, Claude Code, OpenClaw, or Antigravity session. Uses saved preference (raw verbatim vs AI compact) unless overridden by `mode`.",
+      "Extract conversation context from a native Codex, Claude Code, OpenClaw, or Antigravity session. Uses saved preference (raw vs AI compact) unless overridden by `mode`.",
     inputSchema: {
       type: "object",
       properties: {

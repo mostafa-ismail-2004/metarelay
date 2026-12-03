@@ -7,6 +7,7 @@ import { WorkflowsView } from "./components/WorkflowsView";
 import {
   metaRelayApi,
   type HealthResponse,
+  type HostHarness,
   type KeyValueField,
   type McpPreset,
   type ServerSummary,
@@ -121,6 +122,7 @@ export function App() {
   const [page, setPage] = useState<PageKey>("relay");
   const [themePref, setThemePref] = useState<ThemePreference>(readInitialTheme);
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [hostHarnesses, setHostHarnesses] = useState<HostHarness[]>([]);
   const [servers, setServers] = useState<ServerSummary[]>([]);
   const [presets, setPresets] = useState<McpPreset[]>([]);
   const [daemonError, setDaemonError] = useState<string | null>(null);
@@ -175,16 +177,29 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  const refreshHostHarnesses = useCallback(async () => {
+    try {
+      const res = await metaRelayApi.getHarnesses();
+      setHostHarnesses(res.harnesses);
+    } catch {
+      // keep existing harness list on transient error
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
     try {
-      const [h, s, p] = await Promise.all([
+      const [h, s, p, harnessesRes] = await Promise.all([
         metaRelayApi.getHealth(),
         metaRelayApi.getServers(),
         metaRelayApi.getPresets(),
+        metaRelayApi.getHarnesses().catch(() => null),
       ]);
       setHealth(h);
       setServers(s.servers);
       setPresets(p.presets);
+      if (harnessesRes) {
+        setHostHarnesses(harnessesRes.harnesses);
+      }
       setDaemonError(null);
     } catch (err) {
       setDaemonError(err instanceof Error ? err.message : String(err));
@@ -201,6 +216,11 @@ export function App() {
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, [refreshAll, showToast]);
+
+  const detectedHarnesses = useMemo(
+    () => hostHarnesses.filter((h) => h.detected),
+    [hostHarnesses],
+  );
 
   const connectedCount = useMemo(
     () => servers.filter((s) => s.runtime.status === "connected").length,
@@ -505,10 +525,11 @@ export function App() {
           <div className="harnesses">
             <p className="eyebrow">Harnesses</p>
             <div className="chips">
-              <span>Codex</span>
-              <span>Claude Code</span>
-              <span>OpenClaw</span>
-              <span>Antigravity</span>
+              {detectedHarnesses.length > 0 ? (
+                detectedHarnesses.map((h) => <span key={h.id}>{h.name}</span>)
+              ) : (
+                <span>None detected</span>
+              )}
             </div>
           </div>
 
@@ -564,7 +585,7 @@ export function App() {
         <div className="content">
           <div className="page-enter" key={page}>
             {page === "relay" ? (
-              <RelayView onToast={showToast} />
+              <RelayView onToast={showToast} onRefreshHostHarnesses={refreshHostHarnesses} />
             ) : page === "memory" ? (
               <MemoryView onToast={showToast} />
             ) : page === "skills" ? (
