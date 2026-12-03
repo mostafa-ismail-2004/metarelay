@@ -98,7 +98,7 @@ export function classifyHarnessFailure(
   return "error";
 }
 
-async function defaultProbeRunner(
+export async function defaultProbeRunner(
   command: string,
   args: string[],
   timeoutMs: number,

@@ -13,9 +13,21 @@ export interface HealthResponse {
 export interface HostHarness {
   id: "codex" | "claude" | "openclaw" | "antigravity";
   name: string;
+  label: string;
+  provider: string;
   configPath: string;
   detected: boolean;
   synced: boolean;
+  supportsCompaction: boolean;
+  compactionId?: NativeCompactionHarnessId;
+  status: HarnessHealthStatus;
+  ready: boolean;
+  models: string[];
+  modelOptions?: HarnessModelOption[];
+  reason?: string;
+  fixHint?: string;
+  cooldownUntil?: string;
+  checkedAt: string;
 }
 
 export interface McpPreset {
@@ -345,6 +357,16 @@ export const metaRelayApi = {
   getHealth: () => jsonFetch<HealthResponse>("/api/health"),
   getHarnesses: () =>
     jsonFetch<{ mcpEndpoint: string; harnesses: HostHarness[] }>("/api/harnesses"),
+  resetHarness: (id: NativeCompactionHarnessId | "antigravity") =>
+    jsonFetch<{
+      ok: boolean;
+      mcpEndpoint: string;
+      harness?: HostHarness;
+      harnesses: HostHarness[];
+    }>(`/api/harnesses/${encodeURIComponent(id)}/reset`, {
+      method: "POST",
+      body: "{}",
+    }),
   getPresets: () => jsonFetch<{ presets: McpPreset[] }>("/api/mcp/presets"),
   getServers: () => jsonFetch<{ servers: ServerSummary[] }>("/api/mcp/servers"),
   quickConnectPreset: (presetId: string) =>
@@ -545,13 +567,6 @@ export const metaRelayApi = {
     ),
 
   // Session Relay
-  getRelayHarnesses: () =>
-    jsonFetch<{ harnesses: HarnessHealthReport[] }>("/api/relay/harnesses"),
-  resetRelayHarness: (id: NativeCompactionHarnessId) =>
-    jsonFetch<{ ok: boolean; harness?: HarnessHealthReport; harnesses: HarnessHealthReport[] }>(
-      `/api/relay/harnesses/${encodeURIComponent(id)}/reset`,
-      { method: "POST", body: "{}" },
-    ),
   getRelayConfig: () => jsonFetch<{ relay: RelayConfig }>("/api/relay/config"),
   updateRelayConfig: (patch: Partial<RelayConfig>) =>
     jsonFetch<{ relay: RelayConfig }>("/api/relay/config", {

@@ -7,6 +7,7 @@ import {
   type HarnessHealthReport,
   type HarnessHealthStatus,
   type HarnessModelOption,
+  type HostHarness,
   type NativeCompactionHarnessId,
   type RelayConfig,
   type RelayExtractResult,
@@ -149,12 +150,33 @@ function describeLoadError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function toCompactionReports(list: HostHarness[]): HarnessHealthReport[] {
+  return list
+    .filter((h) => h.supportsCompaction && h.compactionId)
+    .map((h) => ({
+      id: h.compactionId!,
+      label: h.label,
+      provider: h.provider,
+      status: h.status,
+      models: h.models,
+      modelOptions: h.modelOptions,
+      reason: h.reason,
+      fixHint: h.fixHint,
+      cooldownUntil: h.cooldownUntil,
+      checkedAt: h.checkedAt,
+    }));
+}
+
 export function RelayView({
   onToast,
-  onRefreshHostHarnesses,
+  hostHarnesses,
+  harnessesLoading,
+  onHarnessesChange,
 }: {
   onToast: (msg: string) => void;
-  onRefreshHostHarnesses?: () => Promise<void>;
+  hostHarnesses: HostHarness[];
+  harnessesLoading: boolean;
+  onHarnessesChange: (next: HostHarness[]) => void;
 }) {
   // Preferences & live harness readiness
   const [savedConfig, setSavedConfig] = useState<RelayConfig>({
@@ -165,8 +187,7 @@ export function RelayView({
   const [keepTurnsInput, setKeepTurnsInput] = useState("4");
   const [savingConfig, setSavingConfig] = useState(false);
 
-  const [harnesses, setHarnesses] = useState<HarnessHealthReport[]>([]);
-  const [probingHarnesses, setProbingHarnesses] = useState(true);
+  const [probingHarnesses, setProbingHarnesses] = useState(false);
   const [resettingId, setResettingId] = useState<NativeCompactionHarnessId | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -200,28 +221,30 @@ export function RelayView({
 
   const sessionKey = (s: RelaySessionSummary) => `${s.harness}:${s.sessionId}`;
 
-  const applyHarnesses = useCallback((reports: HarnessHealthReport[]) => {
-    setHarnesses(reports);
+  const harnesses = useMemo(() => toCompactionReports(hostHarnesses), [hostHarnesses]);
+
+  useEffect(() => {
     setCompactionHarness((prev) => {
       if (!prev) return "";
-      const match = reports.find((h) => h.id === prev);
+      const match = harnesses.find((h) => h.id === prev);
       if (!match || match.status !== "ready") {
         setCompactionModel("");
         return "";
       }
       return prev;
     });
-  }, []);
+  }, [harnesses]);
 
   const refreshHarnesses = useCallback(
     async (notify = false) => {
       setProbingHarnesses(true);
       try {
-        const res = await metaRelayApi.getRelayHarnesses();
-        applyHarnesses(res.harnesses);
+        const res = await metaRelayApi.getHarnesses();
+        onHarnessesChange(res.harnesses);
         if (notify) {
-          const readyCount = res.harnesses.filter((h) => h.status === "ready").length;
-          onToast(`Checked harnesses (${readyCount}/${res.harnesses.length} ready)`);
+          const reports = toCompactionReports(res.harnesses);
+          const readyCount = reports.filter((h) => h.status === "ready").length;
+          onToast(`Checked harnesses (${readyCount}/${reports.length} ready)`);
         }
       } catch (err) {
         setLoadError(describeLoadError(err));
@@ -229,20 +252,19 @@ export function RelayView({
         setProbingHarnesses(false);
       }
     },
-    [applyHarnesses, onToast],
+    [onHarnessesChange, onToast],
   );
 
   const refreshRelayAll = useCallback(async () => {
     setProbingHarnesses(true);
     setLoadingSessions(true);
     try {
-      const [healthRes, sessRes, handoffsRes] = await Promise.all([
-        metaRelayApi.getRelayHarnesses(),
+      const [harnessesRes, sessRes, handoffsRes] = await Promise.all([
+        metaRelayApi.getHarnesses(),
         metaRelayApi.listRelaySessions({ harness: "all", limit: 150 }),
         metaRelayApi.listRelayHandoffs().catch(() => ({ handoffs: [] as RelayHandoffSummary[] })),
-        onRefreshHostHarnesses?.(),
       ]);
-      applyHarnesses(healthRes.harnesses);
+      onHarnessesChange(harnessesRes.harnesses);
       setSessions(sessRes.sessions);
       setHandoffs(handoffsRes.handoffs);
       setSelectedKey((prev) => {
@@ -254,9 +276,10 @@ export function RelayView({
           : null;
       });
       setLoadError(null);
-      const readyCount = healthRes.harnesses.filter((h) => h.status === "ready").length;
+      const reports = toCompactionReports(harnessesRes.harnesses);
+      const readyCount = reports.filter((h) => h.status === "ready").length;
       onToast(
-        `Refreshed — ${sessRes.sessions.length} session${sessRes.sessions.length === 1 ? "" : "s"}, ${readyCount}/${healthRes.harnesses.length} harnesses ready`,
+        `Refreshed — ${sessRes.sessions.length} session${sessRes.sessions.length === 1 ? "" : "s"}, ${readyCount}/${reports.length} compaction harnesses ready`,
       );
     } catch (err) {
       setLoadError(describeLoadError(err));
@@ -264,22 +287,20 @@ export function RelayView({
       setProbingHarnesses(false);
       setLoadingSessions(false);
     }
-  }, [applyHarnesses, onRefreshHostHarnesses, onToast]);
+  }, [onHarnessesChange, onToast]);
 
-  const refreshing = probingHarnesses || loadingSessions;
+  const refreshing = harnessesLoading || probingHarnesses || loadingSessions;
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [healthRes, cfgRes, sessRes, handoffsRes] = await Promise.all([
-          metaRelayApi.getRelayHarnesses(),
+        const [cfgRes, sessRes, handoffsRes] = await Promise.all([
           metaRelayApi.getRelayConfig(),
           metaRelayApi.listRelaySessions({ harness: "all", limit: 150 }),
           metaRelayApi.listRelayHandoffs().catch(() => ({ handoffs: [] as RelayHandoffSummary[] })),
         ]);
         if (!active) return;
-        applyHarnesses(healthRes.harnesses);
         setSavedConfig(cfgRes.relay);
         setPrefMode(cfgRes.relay.mode);
         setKeepTurnsInput(String(cfgRes.relay.keepRecentTurns));
@@ -295,7 +316,6 @@ export function RelayView({
         setLoadError(describeLoadError(err));
       } finally {
         if (active) {
-          setProbingHarnesses(false);
           setLoadingSessions(false);
         }
       }
@@ -303,7 +323,7 @@ export function RelayView({
     return () => {
       active = false;
     };
-  }, [applyHarnesses]);
+  }, []);
 
   const hasActiveCooldown = useMemo(
     () => harnesses.some((h) => h.status === "quota_exhausted" && h.cooldownUntil),
@@ -351,8 +371,8 @@ export function RelayView({
   async function handleResetHarness(id: NativeCompactionHarnessId) {
     setResettingId(id);
     try {
-      const res = await metaRelayApi.resetRelayHarness(id);
-      applyHarnesses(res.harnesses);
+      const res = await metaRelayApi.resetHarness(id);
+      onHarnessesChange(res.harnesses);
       onToast(`${res.harness?.label ?? id} re-checked`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err));
@@ -910,7 +930,7 @@ export function RelayView({
           <div className="ws-panel-body relay-readiness-list">
             {harnesses.length === 0 ? (
               <p className="muted">
-                {probingHarnesses
+                {probingHarnesses || harnessesLoading
                   ? "Checking available harnesses…"
                   : "No compaction harnesses available."}
               </p>

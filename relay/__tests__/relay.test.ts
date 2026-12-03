@@ -417,16 +417,26 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
     const restJson = (await restCfg.json()) as { relay: { mode: string } };
     assert.equal(restJson.relay.mode, "compact");
 
-    // Verify GET /api/relay/harnesses & POST /api/relay/harnesses/:id/reset
-    const harnessesRes = await fetch(`${baseUrl}/api/relay/harnesses`);
+    // Verify GET /api/harnesses & POST /api/harnesses/:id/reset
+    const harnessesRes = await fetch(`${baseUrl}/api/harnesses`);
     assert.equal(harnessesRes.status, 200);
     const harnessesJson = (await harnessesRes.json()) as {
-      harnesses: Array<{ id: string; status: string }>;
+      harnesses: Array<{
+        id: string;
+        status: string;
+        ready: boolean;
+        supportsCompaction: boolean;
+      }>;
     };
-    assert.equal(harnessesJson.harnesses.length, 3);
-    assert.ok(harnessesJson.harnesses.every((h) => h.status === "ready"));
+    assert.deepEqual(
+      harnessesJson.harnesses.map((h) => h.id),
+      ["codex", "claude", "openclaw", "antigravity"],
+    );
+    const compactionHarnesses = harnessesJson.harnesses.filter((h) => h.supportsCompaction);
+    assert.equal(compactionHarnesses.length, 3);
+    assert.ok(compactionHarnesses.every((h) => h.status === "ready" && h.ready === true));
 
-    const resetRes = await fetch(`${baseUrl}/api/relay/harnesses/codex/reset`, {
+    const resetRes = await fetch(`${baseUrl}/api/harnesses/codex/reset`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",

@@ -9,11 +9,7 @@ import {
 import { RawContextTooLargeError, type RelayService } from "./compactor.js";
 import { normalizeRelayHarness } from "./extractors.js";
 import { formatHandoffPrompt } from "./handoffs.js";
-import {
-  NATIVE_COMPACTION_HARNESSES,
-  THINKING_EFFORT_ORDER,
-  type NativeCompactionHarnessId,
-} from "./health.js";
+import { THINKING_EFFORT_ORDER } from "./health.js";
 
 function handleRelayError(err: unknown): { status: number; body: Record<string, unknown> } {
   if (err instanceof RawContextTooLargeError) {
@@ -52,26 +48,6 @@ function handleRelayError(err: unknown): { status: number; body: Record<string, 
 }
 
 export function mountRelayApi(app: FastifyInstance, service: RelayService): void {
-  app.get("/api/relay/harnesses", async () => {
-    const harnesses = await service.getHarnessHealth();
-    return { harnesses };
-  });
-
-  app.post<{ Params: { id: string } }>(
-    "/api/relay/harnesses/:id/reset",
-    async (req, reply) => {
-      const id = req.params.id.trim().toLowerCase();
-      if (!(NATIVE_COMPACTION_HARNESSES as readonly string[]).includes(id)) {
-        return reply.status(400).send({
-          error: `Unknown native compaction harness "${req.params.id}". Expected one of: ${NATIVE_COMPACTION_HARNESSES.join(", ")}.`,
-        });
-      }
-      const harnesses = await service.resetHarnessHealth(id as NativeCompactionHarnessId);
-      const harness = harnesses.find((h) => h.id === id);
-      return reply.send({ ok: true, harness, harnesses });
-    },
-  );
-
   app.get("/api/relay/config", async () => ({
     relay: service.getConfig(),
   }));

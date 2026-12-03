@@ -123,6 +123,7 @@ export function App() {
   const [themePref, setThemePref] = useState<ThemePreference>(readInitialTheme);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [hostHarnesses, setHostHarnesses] = useState<HostHarness[]>([]);
+  const [harnessesLoading, setHarnessesLoading] = useState(true);
   const [servers, setServers] = useState<ServerSummary[]>([]);
   const [presets, setPresets] = useState<McpPreset[]>([]);
   const [daemonError, setDaemonError] = useState<string | null>(null);
@@ -177,15 +178,6 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const refreshHostHarnesses = useCallback(async () => {
-    try {
-      const res = await metaRelayApi.getHarnesses();
-      setHostHarnesses(res.harnesses);
-    } catch {
-      // keep existing harness list on transient error
-    }
-  }, []);
-
   const refreshAll = useCallback(async () => {
     try {
       const [h, s, p, harnessesRes] = await Promise.all([
@@ -200,8 +192,10 @@ export function App() {
       if (harnessesRes) {
         setHostHarnesses(harnessesRes.harnesses);
       }
+      setHarnessesLoading(false);
       setDaemonError(null);
     } catch (err) {
+      setHarnessesLoading(false);
       setDaemonError(err instanceof Error ? err.message : String(err));
     }
   }, []);
@@ -216,11 +210,6 @@ export function App() {
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, [refreshAll, showToast]);
-
-  const detectedHarnesses = useMemo(
-    () => hostHarnesses.filter((h) => h.detected),
-    [hostHarnesses],
-  );
 
   const connectedCount = useMemo(
     () => servers.filter((s) => s.runtime.status === "connected").length,
@@ -525,10 +514,21 @@ export function App() {
           <div className="harnesses">
             <p className="eyebrow">Harnesses</p>
             <div className="chips">
-              {detectedHarnesses.length > 0 ? (
-                detectedHarnesses.map((h) => <span key={h.id}>{h.name}</span>)
+              {hostHarnesses.length > 0 ? (
+                hostHarnesses.map((h) => (
+                  <span
+                    key={h.id}
+                    title={`${h.name} — ${h.ready ? "Active & ready" : h.reason || h.status.replace(/_/g, " ")}`}
+                  >
+                    <i
+                      className={`harness-dot ${h.ready ? "is-ready" : "is-inactive"}`}
+                      aria-hidden="true"
+                    />
+                    {h.name}
+                  </span>
+                ))
               ) : (
-                <span>None detected</span>
+                <span>{harnessesLoading ? "Scanning…" : "None detected"}</span>
               )}
             </div>
           </div>
@@ -585,7 +585,12 @@ export function App() {
         <div className="content">
           <div className="page-enter" key={page}>
             {page === "relay" ? (
-              <RelayView onToast={showToast} onRefreshHostHarnesses={refreshHostHarnesses} />
+              <RelayView
+                onToast={showToast}
+                hostHarnesses={hostHarnesses}
+                harnessesLoading={harnessesLoading}
+                onHarnessesChange={setHostHarnesses}
+              />
             ) : page === "memory" ? (
               <MemoryView onToast={showToast} />
             ) : page === "skills" ? (

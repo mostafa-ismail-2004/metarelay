@@ -223,6 +223,21 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
     watchRegistry: false,
     serveConsole: false,
     syncHarnesses: false,
+    relayProbeRunner: async (command) => {
+      if (command === "codex") {
+        return { exitCode: 0, stdout: "Logged in", stderr: "" };
+      }
+      if (command === "claude") {
+        return { exitCode: 0, stdout: JSON.stringify({ loggedIn: true }), stderr: "" };
+      }
+      if (command === "agy") {
+        return { exitCode: 0, stdout: "gemini-4-neon-medium\n", stderr: "" };
+      }
+      if (command === "openclaw") {
+        return { exitCode: 0, stdout: "openclaw 1.0.0\n", stderr: "" };
+      }
+      return { exitCode: 1, stdout: "", stderr: "not found", errorCode: "ENOENT" };
+    },
   });
 
   try {
@@ -272,12 +287,25 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
       await fetch(`${daemon.config.baseUrl}/api/harnesses`)
     ).json()) as {
       mcpEndpoint: string;
-      harnesses: Array<{ id: string; name: string; detected: boolean; synced: boolean }>;
+      harnesses: Array<{
+        id: string;
+        name: string;
+        detected: boolean;
+        synced: boolean;
+        status: string;
+        ready: boolean;
+        supportsCompaction: boolean;
+      }>;
     };
     assert.equal(harnessesRes.mcpEndpoint, `${daemon.config.baseUrl}/mcp`);
     assert.deepEqual(
       harnessesRes.harnesses.map((h) => h.id),
       ["codex", "claude", "openclaw", "antigravity"],
+    );
+    assert.ok(harnessesRes.harnesses.every((h) => h.status === "ready" && h.ready === true));
+    assert.equal(
+      harnessesRes.harnesses.find((h) => h.id === "openclaw")?.supportsCompaction,
+      false,
     );
 
     const presetsRes = (await (
