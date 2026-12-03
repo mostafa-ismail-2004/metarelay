@@ -4,6 +4,12 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
+  antigravitySessionAdapter,
+  claudeSessionAdapter,
+  codexSessionAdapter,
+  openclawSessionAdapter,
+} from "./sessions.js";
+import {
   DEFAULT_THINKING_EFFORT,
   THINKING_EFFORT_ORDER,
   type CompactionInvocation,
@@ -15,6 +21,7 @@ import {
   type HarnessId,
   type HarnessModelOption,
   type HarnessProbeContext,
+  type HarnessSessionAdapter,
   type HarnessSyncResult,
   type ProbeCommandResult,
   type ProbeRunner,
@@ -493,6 +500,7 @@ const codexAdapter: HarnessAdapter = {
       return { harness: "codex", command: "codex", args, stdin: prompt };
     },
   },
+  sessions: codexSessionAdapter,
 };
 
 const claudeAdapter: HarnessAdapter = {
@@ -593,6 +601,7 @@ const claudeAdapter: HarnessAdapter = {
       return { harness: "claude", command: "claude", args, stdin: prompt };
     },
   },
+  sessions: claudeSessionAdapter,
 };
 
 const openclawAdapter: HarnessAdapter = {
@@ -673,6 +682,7 @@ const openclawAdapter: HarnessAdapter = {
       checkedAt,
     };
   },
+  sessions: openclawSessionAdapter,
 };
 
 const antigravityAdapter: HarnessAdapter = {
@@ -780,6 +790,7 @@ const antigravityAdapter: HarnessAdapter = {
       return { harness: "agy", command: "agy", args, stdin: prompt };
     },
   },
+  sessions: antigravitySessionAdapter,
 };
 
 export const BUILT_IN_HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
@@ -800,6 +811,14 @@ export function listCompactionAdapters(): Array<
 > {
   return registeredAdapters.filter(
     (a): a is HarnessAdapter & { compaction: HarnessCompactionAdapter } => Boolean(a.compaction),
+  );
+}
+
+export function listSessionAdapters(): Array<
+  HarnessAdapter & { sessions: HarnessSessionAdapter }
+> {
+  return registeredAdapters.filter(
+    (a): a is HarnessAdapter & { sessions: HarnessSessionAdapter } => Boolean(a.sessions),
   );
 }
 

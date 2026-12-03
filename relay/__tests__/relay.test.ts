@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import zlib from "node:zlib";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { runCli } from "../../cli/commands/index.js";
 import { resolveConfig, updateUserRelayConfig } from "../../mcp/config.js";
@@ -216,6 +218,98 @@ test("Native extractors read Codex, Claude, OpenClaw, and Antigravity sessions a
   assert.equal(agy.turns.length, 2);
   assert.equal(agy.turns[0]?.text, "Build workflow cron runner");
   assert.equal(agy.turns[1]?.text, "Implemented workflows/runner.ts and scheduler.ts.");
+});
+
+test("OpenClaw SQLite extractor reads plain and zstd-compressed events read-only", async () => {
+  const tmp = await makeTempDir();
+  const openclawRoot = path.join(tmp, "openclaw");
+  const dbPath = path.join(openclawRoot, "main", "agent", "openclaw-agent.sqlite");
+  await fs.mkdir(path.dirname(dbPath), { recursive: true });
+
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`
+      CREATE TABLE session_nodes (
+        session_key TEXT NOT NULL PRIMARY KEY,
+        current_session_id TEXT NOT NULL,
+        label TEXT,
+        display_name TEXT,
+        updated_at INTEGER NOT NULL,
+        archived_at INTEGER
+      );
+      CREATE TABLE transcript_events (
+        session_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        event_json TEXT,
+        created_at INTEGER NOT NULL,
+        event_zstd BLOB,
+        event_utf8_bytes INTEGER,
+        PRIMARY KEY (session_id, seq)
+      );
+      CREATE TABLE session_transcript_active_events (
+        session_id TEXT NOT NULL,
+        active_position INTEGER NOT NULL,
+        event_seq INTEGER NOT NULL,
+        message_position INTEGER,
+        PRIMARY KEY (session_id, active_position)
+      );
+    `);
+
+    const nowMs = Date.now();
+    db.prepare(
+      `INSERT INTO session_nodes (session_key, current_session_id, label, display_name, updated_at, archived_at)
+       VALUES (?, ?, ?, ?, ?, NULL)`,
+    ).run("agent:main:whatsapp:direct:+201000", "oc-sqlite-1", "WhatsApp Assistant Thread", null, nowMs);
+
+    const zstdPayload = Buffer.from(
+      JSON.stringify({
+        type: "message",
+        timestamp: "2026-12-03T12:00:00Z",
+        message: { role: "user", content: [{ type: "text", text: "Sync my TickTick tasks" }] },
+      }),
+      "utf8",
+    );
+    const compressed = zlib.zstdCompressSync(zstdPayload);
+    db.prepare(
+      `INSERT INTO transcript_events (session_id, seq, event_json, created_at, event_zstd, event_utf8_bytes)
+       VALUES (?, ?, NULL, ?, ?, ?)`,
+    ).run("oc-sqlite-1", 1, nowMs - 1000, compressed, zstdPayload.byteLength);
+
+    const plainPayload = JSON.stringify({
+      type: "message",
+      timestamp: "2026-12-03T12:00:05Z",
+      message: { role: "assistant", content: [{ type: "text", text: "Here are your 3 tasks." }] },
+    });
+    db.prepare(
+      `INSERT INTO transcript_events (session_id, seq, event_json, created_at, event_zstd, event_utf8_bytes)
+       VALUES (?, ?, ?, ?, NULL, ?)`,
+    ).run("oc-sqlite-1", 2, plainPayload, nowMs, Buffer.byteLength(plainPayload, "utf8"));
+
+    db.prepare(
+      `INSERT INTO session_transcript_active_events (session_id, active_position, event_seq, message_position)
+       VALUES (?, ?, ?, ?)`,
+    ).run("oc-sqlite-1", 0, 1, 0);
+    db.prepare(
+      `INSERT INTO session_transcript_active_events (session_id, active_position, event_seq, message_position)
+       VALUES (?, ?, ?, ?)`,
+    ).run("oc-sqlite-1", 1, 2, 1);
+  } finally {
+    db.close();
+  }
+
+  const roots = { openclaw: openclawRoot };
+  const listed = await listNativeSessions({ harness: "openclaw", roots, limit: 10 });
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]?.sessionId, "oc-sqlite-1");
+  assert.equal(listed[0]?.title, "WhatsApp Assistant Thread");
+  assert.equal(listed[0]?.turnCount, 2);
+
+  const extracted = await extractSessionTurns("openclaw", "oc-sqlite-1", roots);
+  assert.equal(extracted.turns.length, 2);
+  assert.equal(extracted.turns[0]?.role, "user");
+  assert.equal(extracted.turns[0]?.text, "Sync my TickTick tasks");
+  assert.equal(extracted.turns[1]?.role, "assistant");
+  assert.equal(extracted.turns[1]?.text, "Here are your 3 tasks.");
 });
 
 test("Raw rendering respects safety cap & AI compaction caches output and keeps tail verbatim", async () => {

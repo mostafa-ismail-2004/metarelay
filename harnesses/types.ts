@@ -15,6 +15,39 @@ export const HARNESS_IDS = [
   "antigravity",
 ] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
+export type RelayHarness = HarnessId;
+export type RelaySessionRoots = Partial<Record<HarnessId, string>>;
+
+export interface RelayTurn {
+  role: "user" | "assistant";
+  text: string;
+  timestamp?: string;
+}
+
+export interface RelaySessionSummary {
+  harness: RelayHarness;
+  sessionId: string;
+  title: string;
+  cwd?: string;
+  filePath: string;
+  updatedAt: string;
+  mtimeMs: number;
+  turnCount: number;
+  sizeBytes: number;
+}
+
+export interface ExtractedRelaySession {
+  session: RelaySessionSummary;
+  turns: RelayTurn[];
+}
+
+export type HarnessSessionFormat = "jsonl" | "sqlite" | "json" | "markdown" | "custom";
+
+export interface HarnessSessionAdapter {
+  format: HarnessSessionFormat;
+  listSessions(root: string, limit: number): Promise<RelaySessionSummary[]>;
+  extractSession(root: string, sessionId?: string): Promise<ExtractedRelaySession | null>;
+}
 
 export const NATIVE_COMPACTION_HARNESSES = [
   "codex",
@@ -132,4 +165,5 @@ export interface HarnessAdapter {
     checkedAt: string;
   }>;
   compaction?: HarnessCompactionAdapter;
+  sessions?: HarnessSessionAdapter;
 }
