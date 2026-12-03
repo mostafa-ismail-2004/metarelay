@@ -1,13 +1,19 @@
-import { spawn } from "node:child_process";
+import { codexExecution, claudeExecution, antigravityExecution, cursorExecution, opencodeExecution, nativeExecution } from "./execution.js";
+import { harnessErrorMessage, runHarnessProcess } from "./process.js";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import YAML from "yaml";
 import {
   antigravitySessionAdapter,
   claudeSessionAdapter,
   codexSessionAdapter,
+  cursorSessionAdapter,
+  hermesSessionAdapter,
   openclawSessionAdapter,
+  opencodeSessionAdapter,
+  vscodeSessionAdapter,
 } from "./sessions.js";
 import {
   DEFAULT_THINKING_EFFORT,
@@ -31,6 +37,7 @@ import {
 } from "./types.js";
 
 const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
+const MODEL_DISCOVERY_TIMEOUT_MS = 20_000;
 
 async function atomicWriteFile(filePath: string, content: string): Promise<void> {
   const dir = path.dirname(filePath);
@@ -107,6 +114,160 @@ export function upsertCodexToml(
   return { next, changed: next !== content };
 }
 
+function vscodeLikeUserDir(appName: string, homeDir: string): string {
+  const customHome = homeDir !== os.homedir();
+  if (process.platform === "darwin") {
+    return path.join(homeDir, "Library", "Application Support", appName, "User");
+  }
+  if (process.platform === "win32") {
+    const appData =
+      !customHome && process.env.APPDATA
+        ? process.env.APPDATA
+        : path.join(homeDir, "AppData", "Roaming");
+    return path.join(appData, appName, "User");
+  }
+  const configHome =
+    !customHome && process.env.XDG_CONFIG_HOME
+      ? process.env.XDG_CONFIG_HOME
+      : path.join(homeDir, ".config");
+  return path.join(configHome, appName, "User");
+}
+
+function xdgDataDir(appName: string, homeDir: string): string {
+  const customHome = homeDir !== os.homedir();
+  const dataHome =
+    !customHome && process.env.XDG_DATA_HOME
+      ? process.env.XDG_DATA_HOME
+      : path.join(homeDir, ".local", "share");
+  return path.join(dataHome, appName);
+}
+
+function xdgConfigDir(appName: string, homeDir: string): string {
+  const customHome = homeDir !== os.homedir();
+  const configHome =
+    !customHome && process.env.XDG_CONFIG_HOME
+      ? process.env.XDG_CONFIG_HOME
+      : path.join(homeDir, ".config");
+  return path.join(configHome, appName);
+}
+
+function getNestedRecord(
+  root: Record<string, unknown> | null,
+  keys: readonly string[],
+): Record<string, unknown> | null {
+  let cur: Record<string, unknown> | null = root;
+  for (const k of keys) {
+    const next = cur?.[k];
+    if (!next || typeof next !== "object" || Array.isArray(next)) return null;
+    cur = next as Record<string, unknown>;
+  }
+  return cur;
+}
+
+function ensureNestedRecord(
+  root: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  let cur = root;
+  for (const k of keys) {
+    const existing = cur[k];
+    if (!existing || typeof existing !== "object" || Array.isArray(existing)) {
+      cur[k] = {};
+    }
+    cur = cur[k] as Record<string, unknown>;
+  }
+  return cur;
+}
+
+async function checkYamlMcpSynced(
+  configPath: string,
+  containerKey: string,
+  expectedEntry: Record<string, unknown>,
+): Promise<boolean> {
+  if (!fs.existsSync(configPath)) return false;
+  try {
+    const raw = await fsp.readFile(configPath, "utf8");
+    const parsed = YAML.parse(raw) as unknown;
+    const servers = getNestedRecord(
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null,
+      [containerKey],
+    );
+    const entry = getNestedRecord(servers, ["metarelay"]);
+    if (!entry) return false;
+    return Object.entries(expectedEntry).every(([k, v]) => entry[k] === v);
+  } catch {
+    return false;
+  }
+}
+
+async function syncYamlMcpConfig(options: {
+  id: HarnessId;
+  name: string;
+  configPath: string;
+  containerKey: string;
+  entry: Record<string, unknown>;
+}): Promise<HarnessSyncResult> {
+  const detected =
+    fs.existsSync(options.configPath) || fs.existsSync(path.dirname(options.configPath));
+  if (!detected) {
+    return {
+      id: options.id,
+      name: options.name,
+      configPath: options.configPath,
+      detected: false,
+      synced: false,
+      changed: false,
+    };
+  }
+  try {
+    const raw = fs.existsSync(options.configPath)
+      ? await fsp.readFile(options.configPath, "utf8")
+      : "";
+    const parsedRaw = raw.trim() ? (YAML.parse(raw) as unknown) : {};
+    const parsed =
+      parsedRaw && typeof parsedRaw === "object" && !Array.isArray(parsedRaw)
+        ? (parsedRaw as Record<string, unknown>)
+        : {};
+    const servers = ensureNestedRecord(parsed, [options.containerKey]);
+    const prev = getNestedRecord(servers, ["metarelay"]);
+    const alreadySynced =
+      prev !== null &&
+      Object.entries(options.entry).every(([k, v]) => prev[k] === v);
+    if (alreadySynced) {
+      return {
+        id: options.id,
+        name: options.name,
+        configPath: options.configPath,
+        detected: true,
+        synced: true,
+        changed: false,
+      };
+    }
+    servers.metarelay = { ...options.entry };
+    await atomicWriteFile(options.configPath, YAML.stringify(parsed));
+    return {
+      id: options.id,
+      name: options.name,
+      configPath: options.configPath,
+      detected: true,
+      synced: true,
+      changed: true,
+    };
+  } catch (err) {
+    return {
+      id: options.id,
+      name: options.name,
+      configPath: options.configPath,
+      detected: true,
+      synced: false,
+      changed: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 async function syncJsonConfig(options: {
   id: HarnessId;
   name: string;
@@ -163,53 +324,26 @@ export async function defaultProbeRunner(
   args: string[],
   timeoutMs: number,
 ): Promise<ProbeCommandResult> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (res: ProbeCommandResult) => {
-      if (settled) return;
-      settled = true;
-      resolve(res);
+  return runHarnessProcess({ command, args }, timeoutMs);
+}
+
+export async function probeCompactionHarness(
+  adapter: HarnessAdapter & { compaction: HarnessCompactionAdapter },
+  ctx: HarnessProbeContext,
+): Promise<HarnessHealthReport> {
+  try {
+    return await adapter.compaction.probeAuth(ctx);
+  } catch (error) {
+    return {
+      id: adapter.compaction.compactionId,
+      label: adapter.label,
+      provider: adapter.provider,
+      status: "error",
+      models: [],
+      reason: harnessErrorMessage(error),
+      checkedAt: new Date(ctx.now()).toISOString(),
     };
-
-    const child = spawn(command, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: process.env,
-    });
-
-    const stdoutChunks: string[] = [];
-    const stderrChunks: string[] = [];
-    child.stdout.on("data", (d: Buffer) => stdoutChunks.push(d.toString("utf8")));
-    child.stderr.on("data", (d: Buffer) => stderrChunks.push(d.toString("utf8")));
-
-    const timer = setTimeout(() => {
-      child.kill("SIGTERM");
-      finish({
-        exitCode: 124,
-        stdout: stdoutChunks.join(""),
-        stderr: stderrChunks.join("") || "Probe timed out",
-        errorCode: "ETIMEDOUT",
-      });
-    }, timeoutMs);
-
-    child.once("error", (err) => {
-      clearTimeout(timer);
-      finish({
-        exitCode: null,
-        stdout: "",
-        stderr: err.message,
-        errorCode: (err as NodeJS.ErrnoException).code,
-      });
-    });
-
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      finish({
-        exitCode: code,
-        stdout: stdoutChunks.join(""),
-        stderr: stderrChunks.join(""),
-      });
-    });
-  });
+  }
 }
 
 function sortEffortLevels(raw: Iterable<unknown>): string[] {
@@ -396,6 +530,7 @@ function parseClaudeAuth(output: string): { loggedIn: boolean; subscription?: st
 }
 
 const codexAdapter: HarnessAdapter = {
+  execution: codexExecution,
   id: "codex",
   name: "Codex",
   label: "Codex CLI",
@@ -516,6 +651,7 @@ const codexAdapter: HarnessAdapter = {
 };
 
 const claudeAdapter: HarnessAdapter = {
+  execution: claudeExecution,
   id: "claude",
   name: "Claude Code",
   label: "Claude Code",
@@ -626,6 +762,7 @@ const claudeAdapter: HarnessAdapter = {
 };
 
 const openclawAdapter: HarnessAdapter = {
+  execution: nativeExecution,
   id: "openclaw",
   name: "OpenClaw",
   label: "OpenClaw",
@@ -717,6 +854,7 @@ const openclawAdapter: HarnessAdapter = {
 };
 
 const antigravityAdapter: HarnessAdapter = {
+  execution: antigravityExecution,
   id: "antigravity",
   aliases: ["agy"],
   name: "Antigravity",
@@ -833,11 +971,330 @@ const antigravityAdapter: HarnessAdapter = {
   },
 };
 
+function parseSimpleCliModels(output: string): HarnessModelOption[] {
+  const seen = new Set<string>();
+  const out: HarnessModelOption[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const trimmed = line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim();
+    if (!trimmed || /^(available|models|name|id|error)/i.test(trimmed)) continue;
+    const match =
+      trimmed.match(/^([a-z0-9._:/-]+)(?:\s+-\s+|\s+)(.+)?$/i) ??
+      trimmed.match(/^([a-z0-9._:/-]+)$/i);
+    if (!match) continue;
+    const id = match[1].trim();
+    if (!id || id.toLowerCase() === "default" || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      ...(match[2]?.trim() ? { label: match[2].trim() } : {}),
+      effortLevels: [],
+    });
+  }
+  return out;
+}
+
+const cursorAdapter: HarnessAdapter = {
+  execution: cursorExecution,
+  id: "cursor",
+  aliases: ["cursor-agent"],
+  name: "Cursor",
+  label: "Cursor",
+  provider: "Cursor",
+  defaultConfigPath: (homeDir) => path.join(homeDir, ".cursor", "mcp.json"),
+  defaultSessionRoot: (homeDir) =>
+    path.join(vscodeLikeUserDir("Cursor", homeDir), "globalStorage"),
+  detectConfig: (configPath) =>
+    fs.existsSync(configPath) || fs.existsSync(path.dirname(configPath)),
+  checkSynced: async (configPath, mcpUrl) => {
+    if (!fs.existsSync(configPath)) return false;
+    const obj = await readJsonObject(configPath);
+    const entry = getNestedRecord(obj, ["mcpServers", "metarelay"]);
+    return entry?.url === mcpUrl;
+  },
+  syncConfig: (configPath, mcpUrl) =>
+    syncJsonConfig({
+      id: "cursor",
+      name: "Cursor",
+      configPath,
+      apply: (obj) => {
+        const servers = ensureNestedRecord(obj, ["mcpServers"]);
+        const prev = getNestedRecord(servers, ["metarelay"]);
+        if (prev?.url === mcpUrl) return false;
+        servers.metarelay = { url: mcpUrl };
+        return true;
+      },
+    }),
+  compaction: {
+    compactionId: "cursor",
+    probeAuth: async (ctx): Promise<HarnessHealthReport> => {
+      const checkedAt = new Date(ctx.now()).toISOString();
+      const res = await ctx.runner("cursor-agent", ["status"], DEFAULT_PROBE_TIMEOUT_MS);
+      if (res.errorCode === "ENOENT") {
+        return {
+          id: "cursor",
+          label: "Cursor",
+          provider: "Cursor",
+          status: "not_installed",
+          models: [],
+          reason: "cursor-agent binary not found on PATH",
+          fixHint: "Install Cursor Agent CLI (`agent` / `cursor-agent`)",
+          checkedAt,
+        };
+      }
+      const combined = `${res.stdout}\n${res.stderr}`.trim();
+      if (res.exitCode === 0 && /login successful|logged in/i.test(combined)) {
+        const modelsRes = await ctx.runner(
+          "cursor-agent",
+          ["--list-models"],
+          MODEL_DISCOVERY_TIMEOUT_MS,
+        );
+        const modelOptions =
+          modelsRes.exitCode === 0 ? parseSimpleCliModels(modelsRes.stdout) : [];
+        const modelDiagnostic = `${modelsRes.stderr}\n${modelsRes.stdout}`.trim();
+        if (modelsRes.exitCode !== 0 && /authentication required|not logged in|unauthenticated|invalid.{0,20}token|token.{0,20}expired/i.test(modelDiagnostic)) {
+          return {
+            id: "cursor",
+            label: "Cursor",
+            provider: "Cursor",
+            status: "auth_required",
+            models: [],
+            reason: modelDiagnostic,
+            fixHint: "Run `cursor-agent login` to refresh Cursor CLI authentication",
+            checkedAt,
+          };
+        }
+        const discoveryError = modelsRes.exitCode !== 0
+          ? modelsRes.errorCode === "ETIMEDOUT"
+            ? "Model discovery timed out after 20 seconds"
+            : `Model discovery failed: ${modelsRes.stderr.trim() || modelsRes.stdout.trim() || `exit ${modelsRes.exitCode ?? "unknown"}`}`
+          : modelOptions.length === 0
+            ? "Cursor returned no recognized models"
+            : undefined;
+        return {
+          id: "cursor",
+          label: "Cursor",
+          provider: "Cursor",
+          status: "ready",
+          models: modelOptions.map((m) => m.id),
+          modelOptions,
+          reason: discoveryError ? `Logged in. ${discoveryError}` : "Logged in",
+          ...(discoveryError ? { fixHint: "Check `cursor-agent --list-models` in your terminal" } : {}),
+          checkedAt,
+        };
+      }
+      return {
+        id: "cursor",
+        label: "Cursor",
+        provider: "Cursor",
+        status: "auth_required",
+        models: [],
+        reason: combined || "Cursor Agent CLI authentication required",
+        fixHint: "Run `cursor-agent login`",
+        checkedAt,
+      };
+    },
+    buildInvocation: ({ model, prompt }): CompactionInvocation => {
+      const args = ["-p", "--mode", "ask"];
+      if (model) args.push("--model", model);
+      return { harness: "cursor", command: "cursor-agent", args, stdin: prompt };
+    },
+  },
+  sessions: cursorSessionAdapter,
+  workflow: {
+    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
+      const args = ["-p", "--force", "--approve-mcps"];
+      if (model) args.push("--model", model);
+      return { harness: "cursor", command: "cursor-agent", args, stdin: prompt };
+    },
+  },
+};
+
+const opencodeAdapter: HarnessAdapter = {
+  execution: opencodeExecution,
+  id: "opencode",
+  name: "OpenCode",
+  label: "OpenCode",
+  provider: "OpenCode",
+  defaultConfigPath: (homeDir) => path.join(xdgConfigDir("opencode", homeDir), "opencode.json"),
+  defaultSessionRoot: (homeDir) => xdgDataDir("opencode", homeDir),
+  detectConfig: (configPath) =>
+    fs.existsSync(configPath) || fs.existsSync(path.dirname(configPath)),
+  checkSynced: async (configPath, mcpUrl) => {
+    if (!fs.existsSync(configPath)) return false;
+    const obj = await readJsonObject(configPath);
+    const entry = getNestedRecord(obj, ["mcp", "metarelay"]);
+    return entry?.type === "remote" && entry?.url === mcpUrl;
+  },
+  syncConfig: (configPath, mcpUrl) =>
+    syncJsonConfig({
+      id: "opencode",
+      name: "OpenCode",
+      configPath,
+      apply: (obj) => {
+        const mcp = ensureNestedRecord(obj, ["mcp"]);
+        const prev = getNestedRecord(mcp, ["metarelay"]);
+        const next = { type: "remote", url: mcpUrl, enabled: true };
+        if (prev?.type === next.type && prev?.url === next.url && prev?.enabled === next.enabled) {
+          return false;
+        }
+        mcp.metarelay = next;
+        return true;
+      },
+    }),
+  compaction: {
+    compactionId: "opencode",
+    probeAuth: async (ctx): Promise<HarnessHealthReport> => {
+      const checkedAt = new Date(ctx.now()).toISOString();
+      const res = await ctx.runner("opencode", ["--version"], DEFAULT_PROBE_TIMEOUT_MS);
+      if (res.errorCode === "ENOENT") {
+        return {
+          id: "opencode",
+          label: "OpenCode",
+          provider: "OpenCode",
+          status: "not_installed",
+          models: [],
+          reason: "opencode binary not found on PATH",
+          fixHint: "Install OpenCode CLI",
+          checkedAt,
+        };
+      }
+      if (res.exitCode === 0) {
+        const ver = res.stdout.trim().split(/\r?\n/)[0]?.trim();
+        return {
+          id: "opencode",
+          label: "OpenCode",
+          provider: "OpenCode",
+          status: "ready",
+          models: [],
+          reason: ver ? `Installed (${ver})` : "Available",
+          checkedAt,
+        };
+      }
+      return {
+        id: "opencode",
+        label: "OpenCode",
+        provider: "OpenCode",
+        status: "error",
+        models: [],
+        reason: res.stderr.trim() || res.stdout.trim() || "OpenCode CLI check failed",
+        checkedAt,
+      };
+    },
+    buildInvocation: ({ model, prompt }): CompactionInvocation => {
+      const args = ["run"];
+      if (model) args.push("--model", model);
+      return { harness: "opencode", command: "opencode", args, stdin: prompt };
+    },
+  },
+  sessions: opencodeSessionAdapter,
+  workflow: {
+    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
+      const args = ["run"];
+      if (model) args.push("--model", model);
+      return { harness: "opencode", command: "opencode", args, stdin: prompt };
+    },
+  },
+};
+
+const hermesAdapter: HarnessAdapter = {
+  execution: nativeExecution,
+  id: "hermes",
+  aliases: ["hermes-agent"],
+  name: "Hermes",
+  label: "Hermes Agent",
+  provider: "Nous Research",
+  defaultConfigPath: (homeDir) => path.join(homeDir, ".hermes", "config.yaml"),
+  defaultSessionRoot: (homeDir) => path.join(homeDir, ".hermes"),
+  detectConfig: (configPath) =>
+    fs.existsSync(configPath) || fs.existsSync(path.dirname(configPath)),
+  checkSynced: (configPath, mcpUrl) =>
+    checkYamlMcpSynced(configPath, "mcp_servers", { url: mcpUrl }),
+  syncConfig: (configPath, mcpUrl) =>
+    syncYamlMcpConfig({
+      id: "hermes",
+      name: "Hermes",
+      configPath,
+      containerKey: "mcp_servers",
+      entry: { url: mcpUrl },
+    }),
+  probeCli: async (ctx) => {
+    const checkedAt = new Date(ctx.now()).toISOString();
+    const res = await ctx.runner("hermes", ["--version"], DEFAULT_PROBE_TIMEOUT_MS);
+    if (res.errorCode === "ENOENT") {
+      return {
+        status: "not_installed",
+        reason: "hermes binary not found on PATH",
+        fixHint: "Install Hermes Agent CLI",
+        checkedAt,
+      };
+    }
+    if (res.exitCode === 0) {
+      const ver = res.stdout.trim().split(/\r?\n/)[0]?.trim();
+      return {
+        status: "ready",
+        reason: ver ? `Installed (${ver})` : "Installed and available",
+        checkedAt,
+      };
+    }
+    return {
+      status: "error",
+      reason: res.stderr.trim() || res.stdout.trim() || "Hermes CLI check failed",
+      checkedAt,
+    };
+  },
+  sessions: hermesSessionAdapter,
+  workflow: {
+    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
+      const args = ["chat", "-q", prompt];
+      if (model) args.push("--model", model);
+      return { harness: "hermes", command: "hermes", args };
+    },
+  },
+};
+
+const vscodeAdapter: HarnessAdapter = {
+  id: "vscode",
+  aliases: ["copilot", "code"],
+  name: "VS Code",
+  label: "VS Code",
+  provider: "Microsoft / GitHub",
+  defaultConfigPath: (homeDir) => path.join(vscodeLikeUserDir("Code", homeDir), "mcp.json"),
+  defaultSessionRoot: (homeDir) =>
+    path.join(vscodeLikeUserDir("Code", homeDir), "workspaceStorage"),
+  detectConfig: (configPath) =>
+    fs.existsSync(configPath) || fs.existsSync(path.dirname(configPath)),
+  checkSynced: async (configPath, mcpUrl) => {
+    if (!fs.existsSync(configPath)) return false;
+    const obj = await readJsonObject(configPath);
+    const entry = getNestedRecord(obj, ["servers", "metarelay"]);
+    return entry?.type === "http" && entry?.url === mcpUrl;
+  },
+  syncConfig: (configPath, mcpUrl) =>
+    syncJsonConfig({
+      id: "vscode",
+      name: "VS Code",
+      configPath,
+      apply: (obj) => {
+        const servers = ensureNestedRecord(obj, ["servers"]);
+        const prev = getNestedRecord(servers, ["metarelay"]);
+        const next = { type: "http", url: mcpUrl };
+        if (prev?.type === next.type && prev?.url === next.url) return false;
+        servers.metarelay = next;
+        return true;
+      },
+    }),
+  sessions: vscodeSessionAdapter,
+};
+
 export const BUILT_IN_HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
   codexAdapter,
   claudeAdapter,
   openclawAdapter,
   antigravityAdapter,
+  cursorAdapter,
+  opencodeAdapter,
+  hermesAdapter,
+  vscodeAdapter,
 ];
 
 const registeredAdapters: HarnessAdapter[] = [...BUILT_IN_HARNESS_ADAPTERS];
@@ -938,11 +1395,15 @@ export async function scanAllRegisteredHarnesses(
   options?: {
     homeDir?: string;
     configPaths?: Partial<Record<string, string>>;
+    onlyIds?: readonly string[];
   },
 ): Promise<DetectedHarness[]> {
   const homeDir = options?.homeDir ?? os.homedir();
+  const targets = options?.onlyIds
+    ? registeredAdapters.filter((a) => options.onlyIds!.includes(a.id))
+    : registeredAdapters;
   return Promise.all(
-    registeredAdapters.map(async (adapter): Promise<DetectedHarness> => {
+    targets.map(async (adapter): Promise<DetectedHarness> => {
       const configPath = options?.configPaths?.[adapter.id] ?? adapter.defaultConfigPath(homeDir);
       const detected = adapter.detectConfig(configPath);
       const synced = detected ? await adapter.checkSynced(configPath, mcpUrl) : false;
@@ -962,11 +1423,15 @@ export async function syncAllRegisteredHarnesses(
   options?: {
     homeDir?: string;
     configPaths?: Partial<Record<string, string>>;
+    onlyIds?: readonly string[];
   },
 ): Promise<HarnessSyncResult[]> {
   const homeDir = options?.homeDir ?? os.homedir();
+  const targets = options?.onlyIds
+    ? registeredAdapters.filter((a) => options.onlyIds!.includes(a.id))
+    : registeredAdapters;
   return Promise.all(
-    registeredAdapters.map((adapter) => {
+    targets.map((adapter) => {
       const configPath = options?.configPaths?.[adapter.id] ?? adapter.defaultConfigPath(homeDir);
       return adapter.syncConfig(configPath, mcpUrl);
     }),
@@ -994,74 +1459,98 @@ export async function probeAllHarnesses(options: {
 
   return Promise.all(
     registeredAdapters.map(async (adapter): Promise<UnifiedHarnessStatus> => {
-      const configPath =
-        options.configPaths?.[adapter.id] ?? adapter.defaultConfigPath(homeDir);
-      const detected = adapter.detectConfig(configPath);
-      const synced = detected ? await adapter.checkSynced(configPath, options.mcpUrl) : false;
+      let configPath = "";
+      let detected = false;
+      try {
+        configPath = options.configPaths?.[adapter.id] ?? adapter.defaultConfigPath(homeDir);
+        detected = adapter.detectConfig(configPath);
+        const synced = detected ? await adapter.checkSynced(configPath, options.mcpUrl) : false;
 
-      if (adapter.compaction) {
-        const report = await adapter.compaction.probeAuth(ctx);
+        if (adapter.compaction) {
+          const report = await probeCompactionHarness(adapter as HarnessAdapter & { compaction: HarnessCompactionAdapter }, ctx);
+          const cliPresent = report.status !== "not_installed";
+          return {
+            id: adapter.id as HarnessId,
+            name: adapter.name,
+            configPath,
+            detected,
+            synced,
+            installed: detected || cliPresent,
+            label: report.label || adapter.label,
+            provider: report.provider || adapter.provider,
+            supportsCompaction: true,
+            supportsWorkflow: Boolean(adapter.workflow) && cliPresent,
+            compactionId: adapter.compaction.compactionId,
+            status: report.status,
+            ready: report.status === "ready",
+            models: report.models,
+            modelOptions: report.modelOptions,
+            reason: report.reason,
+            fixHint: report.fixHint,
+            checkedAt: report.checkedAt,
+          };
+        }
+
+        if (adapter.probeCli) {
+          const cli = await adapter.probeCli(ctx);
+          const cliPresent = cli.status !== "not_installed";
+          return {
+            id: adapter.id as HarnessId,
+            name: adapter.name,
+            configPath,
+            detected,
+            synced,
+            installed: detected || cliPresent,
+            label: adapter.label,
+            provider: adapter.provider,
+            supportsCompaction: false,
+            supportsWorkflow: Boolean(adapter.workflow) && cliPresent,
+            status: cli.status,
+            ready: cli.status === "ready",
+            models: [],
+            reason: cli.reason,
+            fixHint: cli.fixHint,
+            checkedAt: cli.checkedAt,
+          };
+        }
+
+        const fallbackStatus: HarnessHealthStatus = detected ? "ready" : "not_installed";
         return {
           id: adapter.id as HarnessId,
           name: adapter.name,
           configPath,
           detected,
           synced,
-          installed: detected || report.status !== "not_installed",
-          label: report.label || adapter.label,
-          provider: report.provider || adapter.provider,
-          supportsCompaction: true,
-          supportsWorkflow: Boolean(adapter.workflow),
-          compactionId: adapter.compaction.compactionId,
-          status: report.status,
-          ready: report.status === "ready",
-          models: report.models,
-          modelOptions: report.modelOptions,
-          reason: report.reason,
-          fixHint: report.fixHint,
-          checkedAt: report.checkedAt,
-        };
-      }
-
-      if (adapter.probeCli) {
-        const cli = await adapter.probeCli(ctx);
-        return {
-          id: adapter.id as HarnessId,
-          name: adapter.name,
-          configPath,
-          detected,
-          synced,
-          installed: detected || cli.status !== "not_installed",
+          installed: detected,
           label: adapter.label,
           provider: adapter.provider,
           supportsCompaction: false,
-          supportsWorkflow: Boolean(adapter.workflow),
-          status: cli.status,
-          ready: cli.status === "ready",
+          supportsWorkflow: false,
+          status: fallbackStatus,
+          ready: fallbackStatus === "ready",
           models: [],
-          reason: cli.reason,
-          fixHint: cli.fixHint,
-          checkedAt: cli.checkedAt,
+          checkedAt: nowIso,
+        };
+      } catch (error) {
+        return {
+          id: adapter.id,
+          name: adapter.name,
+          configPath,
+          detected,
+          synced: false,
+          installed: detected,
+          label: adapter.label,
+          provider: adapter.provider,
+          supportsCompaction: Boolean(adapter.compaction),
+          supportsWorkflow: false,
+          compactionId: adapter.compaction?.compactionId,
+          status: "error",
+          ready: false,
+          models: [],
+          reason: harnessErrorMessage(error),
+          checkedAt: nowIso,
         };
       }
-
-      const fallbackStatus: HarnessHealthStatus = detected ? "ready" : "not_installed";
-      return {
-        id: adapter.id as HarnessId,
-        name: adapter.name,
-        configPath,
-        detected,
-        synced,
-        installed: detected,
-        label: adapter.label,
-        provider: adapter.provider,
-        supportsCompaction: false,
-        supportsWorkflow: Boolean(adapter.workflow),
-        status: fallbackStatus,
-        ready: fallbackStatus === "ready",
-        models: [],
-        checkedAt: nowIso,
-      };
     }),
   );
 }

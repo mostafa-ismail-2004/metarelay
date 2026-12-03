@@ -127,7 +127,7 @@ function describeLoadError(err: unknown): string {
 
 function toCompactionReports(list: HostHarness[]): HarnessHealthReport[] {
   return list
-    .filter((h) => h.supportsCompaction && h.compactionId)
+    .filter((h) => h.supportsCompaction && h.compactionId && h.installed)
     .map((h) => ({
       id: h.compactionId!,
       label: h.label,

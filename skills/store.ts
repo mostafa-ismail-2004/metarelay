@@ -451,7 +451,7 @@ export class SkillStore {
 
   /**
    * Imports existing Agent Skills (<name>/SKILL.md + companion files) from another directory
-   * into ~/metarelay/skills/.
+   * into ~/.metarelay/skills/.
    */
   async importFromDirectory(
     sourceDir: string,

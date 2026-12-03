@@ -27,10 +27,10 @@ Codex / Claude Code / OpenClaw / Antigravity
 
 | File | Responsibility |
 | --- | --- |
-| `mcp/config.ts` | Layered config loader (`config.yml` → `~/metarelay/config.yml` → `METARELAY_*` env vars). |
+| `mcp/config.ts` | Layered config loader (`config.yml` → `~/.metarelay/config.yml` → `METARELAY_*` env vars). |
 | `mcp/presets.ts` | Built-in catalog of known official MCP servers for 1-click Quick Connect. |
-| `mcp/secrets.ts` | `0600` file-backed secret store (`~/metarelay/.state/secrets.json`) and `${secret:*}` / `${ENV_VAR}` resolver. |
-| `mcp/registry.ts` | Zod-validated YAML registry (`~/metarelay/mcp/servers.yaml`), atomic saves, UI secret masking, and debounced `fs.watch` hot-reload. |
+| `mcp/secrets.ts` | `0600` file-backed secret store (`~/.metarelay/.state/secrets.json`) and `${secret:*}` / `${ENV_VAR}` resolver. |
+| `mcp/registry.ts` | Zod-validated YAML registry (`~/.metarelay/mcp/servers.yaml`), atomic saves, UI secret masking, and debounced `fs.watch` hot-reload. |
 | `mcp/oauth.ts` | MCP OAuth 2.1 `OAuthClientProvider` with discovery, Dynamic Client Registration (DCR), PKCE, CSRF state verification, and `0600` token persistence. |
 | `mcp/upstream-manager.ts` | Upstream client lifecycle, tool disambiguation (`<serverId>__<toolName>`), single-flight connect locks, per-server concurrency semaphores, and timeouts. |
 | `mcp/proxy-server.ts` | Per-session `WebStandardStreamableHTTPServerTransport` + `Server` on `/mcp`, `notifications/tools/list_changed` broadcast, and built-in tool provider hook. |
@@ -45,14 +45,14 @@ Codex / Claude Code / OpenClaw / Antigravity
 ### Config Precedence (`mcp/config.ts`)
 1. Programmatic overrides (used in tests)
 2. Environment variables (`METARELAY_HOST`, `METARELAY_PORT`, `METARELAY_CONSOLE_HOST`, `METARELAY_CONSOLE_PORT`, `METARELAY_HOME`, `METARELAY_AUTO_SYNC_HARNESSES`)
-3. User override file: `~/metarelay/config.yml`
+3. User override file: `~/.metarelay/config.yml`
 4. Shipped defaults: repo root `config.yml`
 
-### User Data (`~/metarelay/`)
-- `~/metarelay/mcp/servers.yaml` — Canonical upstream registry. Managed via Web Console fillable forms; safe to edit manually in a terminal (hot-reloads automatically).
-- `~/metarelay/.state/secrets.json` — API keys, bearer tokens, secret headers, and secret env vars (`0600` permissions). Referenced in YAML as `${secret:<key>}` and never returned raw over `/api`.
-- `~/metarelay/.state/oauth/<serverId>.json` — Persisted OAuth 2.1 tokens, DCR client metadata, and PKCE verifier (`0600` permissions).
-- `~/metarelay/.state/runtime.json` — Active daemon PID, bound host/port, MCP URL, and harness sync status.
+### User Data (`~/.metarelay/`)
+- `~/.metarelay/mcp/servers.yaml` — Canonical upstream registry. Managed via Web Console fillable forms; safe to edit manually in a terminal (hot-reloads automatically).
+- `~/.metarelay/.state/secrets.json` — API keys, bearer tokens, secret headers, and secret env vars (`0600` permissions). Referenced in YAML as `${secret:<key>}` and never returned raw over `/api`.
+- `~/.metarelay/.state/oauth/<serverId>.json` — Persisted OAuth 2.1 tokens, DCR client metadata, and PKCE verifier (`0600` permissions).
+- `~/.metarelay/.state/runtime.json` — Active daemon PID, bound host/port, MCP URL, and harness sync status.
 
 ---
 
@@ -120,6 +120,6 @@ Runs `mcp/__tests__/proxy.test.ts` covering:
 - Tool name disambiguation (`<server>__<tool>`)
 - `0600` secret & OAuth token persistence and CSRF state verification
 - Registry secret masking & preservation on updates
-- `config.yml` default loading and `~/metarelay/config.yml` overrides
+- `config.yml` default loading and `~/.metarelay/config.yml` overrides
 - Automatic harness sync across all 4 native config formats (Codex TOML, Claude/OpenClaw/Antigravity JSON)
 - End-to-end multi-client MCP proxy with local `stdio` (`concurrency: 1`) + bearer-authenticated remote HTTP MCP servers

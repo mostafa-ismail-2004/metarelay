@@ -134,7 +134,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
 
   memory: {
     usage: "metarelay memory <brief|templates|list|search|read|write|delete|log|clear-short-term> [options]",
-    summary: "Manage 2-tier shared Markdown memory under ~/metarelay/memory/.",
+    summary: "Manage 2-tier shared Markdown memory under ~/.metarelay/memory/.",
     details: [
       "Subcommands:",
       "  brief             Show USER.md, short-term.md, and long-term summary catalog",
@@ -202,7 +202,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
 
   skills: {
     usage: "metarelay skills <list|search|load|read-file|add|write|delete|import> [options]",
-    summary: "Manage Progressive Disclosure shared skills under ~/metarelay/skills/.",
+    summary: "Manage Progressive Disclosure shared skills under ~/.metarelay/skills/.",
     details: [
       "Subcommands:",
       "  list                   List shared skills (Level 1 metadata only)",
@@ -275,7 +275,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
   },
   "workflows:list": {
     usage: "metarelay workflows list [--tag <tag>] [--scheduled] [--json]",
-    summary: "List named workflows under ~/metarelay/workflows/.",
+    summary: "List named workflows under ~/.metarelay/workflows/.",
   },
   "workflows:load": {
     usage: "metarelay workflows load <name> [--json]",
@@ -325,7 +325,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "Subcommands:",
       "  list                      List recent native sessions across local harnesses",
       "  extract <harness> [id]    Extract verbatim or AI-compacted context from a session",
-      "  config [get|set]          View or save persisted relay preferences in ~/metarelay/config.yml",
+      "  config [get|set]          View or save persisted relay preferences in ~/.metarelay/config.yml",
       "  harnesses                 Probe native-provider CLIs (codex, claude, agy) for auth status",
     ],
     examples: [

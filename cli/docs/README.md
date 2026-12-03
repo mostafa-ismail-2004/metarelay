@@ -43,7 +43,7 @@ metarelay mcp auth <id> [--no-open]
 metarelay mcp remove <id>
 ```
 
-When the daemon is running, `mcp` commands hit the live REST API (`/api/mcp/*`); when offline, `list`, `add`, and `remove` fall back directly to `~/metarelay/mcp/servers.yaml`.
+When the daemon is running, `mcp` commands hit the live REST API (`/api/mcp/*`); when offline, `list`, `add`, and `remove` fall back directly to `~/.metarelay/mcp/servers.yaml`.
 
 ---
 
@@ -59,7 +59,7 @@ When the daemon is running, `mcp` commands hit the live REST API (`/api/mcp/*`);
 
 ## Tab Completion
 
-Dynamic tab completion resolves commands, subcommands, flags, built-in `--preset` names, `--transport` / `--auth` enums, and **live server IDs** from `~/metarelay/mcp/servers.yaml`.
+Dynamic tab completion resolves commands, subcommands, flags, built-in `--preset` names, `--transport` / `--auth` enums, and **live server IDs** from `~/.metarelay/mcp/servers.yaml`.
 
 ```bash
 # Bash (Linux / macOS)

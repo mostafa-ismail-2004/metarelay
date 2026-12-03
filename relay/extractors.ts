@@ -8,7 +8,6 @@ import {
 import {
   HARNESS_IDS,
   type ExtractedRelaySession,
-  type HarnessId,
   type RelayHarness,
   type RelaySessionRoots,
   type RelaySessionSummary,
@@ -37,17 +36,25 @@ export function normalizeRelayHarness(input: string): RelayHarness {
 
 export function defaultRelaySessionRoots(
   overrides?: RelaySessionRoots,
-): Record<HarnessId, string> & Record<string, string> {
+): Record<string, string> {
+  if (overrides) {
+    const explicit: Record<string, string> = {};
+    for (const [key, val] of Object.entries(overrides)) {
+      if (typeof val === "string" && val.length > 0) {
+        explicit[key] = val;
+      }
+    }
+    return explicit;
+  }
   const home = os.homedir();
   const roots: Record<string, string> = {};
   for (const adapter of listHarnessAdapters()) {
-    const custom = (overrides as Record<string, string | undefined> | undefined)?.[adapter.id];
-    const resolved = custom ?? adapter.defaultSessionRoot?.(home);
+    const resolved = adapter.defaultSessionRoot?.(home);
     if (resolved) {
       roots[adapter.id] = resolved;
     }
   }
-  return roots as Record<HarnessId, string> & Record<string, string>;
+  return roots;
 }
 
 export async function listNativeSessions(options?: {

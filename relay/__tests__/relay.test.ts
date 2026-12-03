@@ -9,11 +9,13 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { runCli } from "../../cli/commands/index.js";
 import { resolveConfig, updateUserRelayConfig } from "../../mcp/config.js";
 import { createMetaRelayDaemon } from "../../mcp/server.js";
+import { getHarnessAdapter, registerHarnessAdapter } from "../../harnesses/registry.js";
 import {
   MAX_RAW_RELAY_CHARS,
   RawContextTooLargeError,
   RelayService,
   buildCompactionInvocation,
+  defaultRelayExecutor,
   renderRawRelay,
 } from "../compactor.js";
 import { RelayHandoffStore, formatHandoffPrompt } from "../handoffs.js";
@@ -40,6 +42,9 @@ const mockAllReadyProbe: ProbeRunner = async (command) => {
       stderr: "",
     };
   }
+  if (command === "cursor-agent") {
+    return { exitCode: 0, stdout: "Login successful", stderr: "" };
+  }
   return {
     exitCode: 0,
     stdout: "gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-carbon-medium\tGemini 4 Carbon\n",
@@ -51,8 +56,143 @@ async function makeTempDir(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "metarelay-relay-test-"));
 }
 
+test("Harness failures reach REST and workflow history while the daemon stays healthy and accepts retries", async () => {
+  const tmp = await makeTempDir();
+  const roots = await seedMockHarnessSessions(tmp);
+  const fixture = path.join(tmp, "failing-harness.cjs");
+  await fs.writeFile(fixture, `
+const fs = require("node:fs");
+const mode = process.argv[2];
+if (mode === "pipe") {
+  fs.closeSync(0);
+  process.stderr.write("Harness closed stdin early");
+  setTimeout(() => process.exit(2), 50);
+} else {
+  fs.readFileSync(0, "utf8");
+  if (mode === "success") process.stdout.write("## Goal\\nOperation recovered");
+  else {
+    process.stderr.write(mode === "auth" ? "Authentication required" : "429 quota exceeded");
+    process.exitCode = 2;
+  }
+}
+`);
+  let mode = "auth";
+  const invocation = () => ({
+    command: mode === "missing" ? path.join(tmp, "missing-harness") : process.execPath,
+    args: [fixture, mode],
+    stdin: mode === "pipe" ? "x".repeat(8 * 1024 * 1024) : "Prompt",
+  });
+  const codex = getHarnessAdapter("codex")!;
+  const unregister = registerHarnessAdapter({
+    ...codex,
+    execution: undefined,
+    detectConfig: () => false,
+    compaction: {
+      compactionId: "codex",
+      probeAuth: async () => {
+        if (mode === "probe") throw new Error("Discovery probe failed");
+        return { id: "codex", label: "Test harness", provider: "Test", status: "ready", models: [], checkedAt: new Date().toISOString() };
+      },
+      buildInvocation: () => ({ harness: "codex", ...invocation() }),
+    },
+    workflow: { buildInvocation: () => ({ harness: "codex", ...invocation() }) },
+  });
+  const daemon = await createMetaRelayDaemon({
+    homeDir: path.join(tmp, "home"), port: 0, watchRegistry: false,
+    serveConsole: false, syncHarnesses: false, relayRoots: roots,
+    relayProbeRunner: async () => ({ exitCode: 1, stdout: "", stderr: "not installed", errorCode: "ENOENT" }),
+  });
+  try {
+    const baseUrl = await daemon.start();
+    await daemon.workflows.seedDefaults();
+    const post = (url: string, body: object) => fetch(`${baseUrl}${url}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    const extract = () => post("/api/relay/extract", {
+      harness: "codex", mode: "compact", compactionHarness: "codex", keepRecentTurns: 1,
+    });
+    for (const failure of ["auth", "quota", "pipe", "missing"]) {
+      mode = failure;
+      const expected = failure === "auth" ? /Authentication required/
+        : failure === "quota" ? /quota exceeded/
+        : failure === "pipe" ? /closed stdin early/ : /executable not found/;
+      const extraction = await extract();
+      assert.notEqual(extraction.status, 200);
+      assert.match((await extraction.json() as { error: string }).error, expected);
+      const response = await post("/api/workflows/secretary/run", { harness: "codex" });
+      assert.equal(response.status, 200);
+      const { run } = await response.json() as { run: { status: string; error: string; runId: string } };
+      assert.equal(run.status, "failed");
+      assert.match(run.error, expected);
+      const saved = await daemon.workflowHistory.readRunLog("secretary", run.runId);
+      assert.match(saved!.log, expected);
+      assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
+    }
+    mode = "auth";
+    const failedSchedule = await daemon.workflowRunner.run("secretary", { trigger: "schedule", harnessOverride: "codex" });
+    assert.equal(failedSchedule.status, "failed");
+    assert.match(failedSchedule.error!, /Authentication required/);
+    assert.equal((await daemon.workflowHistory.readRunLog("secretary", failedSchedule.runId))?.record.trigger, "schedule");
+    mode = "probe";
+    const discovery = await fetch(`${baseUrl}/api/harnesses`);
+    assert.equal(discovery.status, 200);
+    const { harnesses } = await discovery.json() as { harnesses: Array<{ id: string; status: string; reason?: string }> };
+    assert.equal(harnesses.find((h) => h.id === "codex")?.status, "error");
+    assert.match(harnesses.find((h) => h.id === "codex")!.reason!, /Discovery probe failed/);
+    assert.ok(harnesses.some((h) => h.id === "claude"));
+    const reports = await daemon.relay.health.probeAll();
+    assert.equal(reports.find((h) => h.id === "codex")?.status, "error");
+    mode = "success";
+    assert.equal((await extract()).status, 200);
+    const recovered = await post("/api/workflows/secretary/run", { harness: "codex" });
+    assert.equal((await recovered.json() as { run: { status: string } }).run.status, "succeeded");
+    const scheduled = await daemon.workflowRunner.run("secretary", { trigger: "schedule", harnessOverride: "codex" });
+    assert.equal(scheduled.status, "succeeded");
+    assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
+  } finally {
+    unregister();
+    await daemon.stop();
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Compaction survives a CLI closing stdin early and preserves both diagnostic streams", async () => {
+  const tmp = await makeTempDir();
+  try {
+    const script = path.join(tmp, "reject-prompt.cjs");
+    await fs.writeFile(script, [
+      'require("node:fs").closeSync(0);',
+      'process.stdout.write("Cursor startup\\n");',
+      'process.stderr.write("Unsupported CLI option\\n");',
+      'setTimeout(() => process.exit(2), 30);',
+    ].join("\n"));
+    const result = await defaultRelayExecutor({
+      harness: "cursor",
+      command: process.execPath,
+      args: [script],
+      stdin: "x".repeat(8 * 1024 * 1024),
+    }, 5_000);
+    assert.equal(result.exitCode, 2);
+    assert.match(result.output, /Cursor startup/);
+    assert.match(result.output, /Unsupported CLI option/);
+    assert.match(result.output, /Could not send harness prompt/);
+
+    await fs.writeFile(script, [
+      'const input = require("node:fs").readFileSync(0, "utf8");',
+      'process.stderr.write("startup warning\\n");',
+      'process.stdout.write(input);',
+    ].join("\n"));
+    const success = await defaultRelayExecutor({
+      harness: "cursor", command: process.execPath, args: [script], stdin: "Summary",
+    }, 5_000);
+    assert.deepEqual(success, { exitCode: 0, output: "Summary" });
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
 async function seedMockHarnessSessions(rootDir: string): Promise<RelaySessionRoots> {
-  const roots: Required<RelaySessionRoots> = {
+  const roots = {
     codex: path.join(rootDir, "codex-sessions"),
     claude: path.join(rootDir, "claude-projects"),
     openclaw: path.join(rootDir, "openclaw-agents"),
@@ -413,7 +553,7 @@ test("Raw rendering respects safety cap & AI compaction caches output and keeps 
   );
 });
 
-test("Relay config persists in ~/metarelay/config.yml without clobbering existing keys", async () => {
+test("Relay config persists in ~/.metarelay/config.yml without clobbering existing keys", async () => {
   const tmp = await makeTempDir();
   const homeDir = path.join(tmp, "home");
   await fs.mkdir(homeDir, { recursive: true });
@@ -522,12 +662,12 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
         supportsCompaction: boolean;
       }>;
     };
-    assert.deepEqual(
-      harnessesJson.harnesses.map((h) => h.id),
-      ["codex", "claude", "openclaw", "antigravity"],
-    );
+    const ids = harnessesJson.harnesses.map((h) => h.id);
+    assert.ok(ids.includes("codex"));
+    assert.ok(ids.includes("cursor"));
+    assert.ok(ids.includes("vscode"));
     const compactionHarnesses = harnessesJson.harnesses.filter((h) => h.supportsCompaction);
-    assert.equal(compactionHarnesses.length, 3);
+    assert.equal(compactionHarnesses.length, 5);
     assert.ok(compactionHarnesses.every((h) => h.status === "ready" && h.ready === true));
   } finally {
     await transport.close();
@@ -705,7 +845,7 @@ test("Oversize raw session (>200k chars) blocks handoff with ready harnesses, al
         assert.ok(err.charCount > MAX_RAW_RELAY_CHARS);
         assert.ok(err.tokenCount > 0);
         assert.equal(err.tokenCountExact, false);
-        assert.equal(err.readyHarnesses.length, 3);
+        assert.equal(err.readyHarnesses.length, 5);
         return true;
       },
     );

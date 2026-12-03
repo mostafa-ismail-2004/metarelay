@@ -64,7 +64,7 @@ test("Linux platform: browser open, shell detection, completion paths, and home 
   const fishHint = getCompletionInstallHint("fish", linuxCtx);
   assert.equal(fishHint.filePath, "/home/alice/.config/fish/completions/metarelay.fish");
 
-  assert.equal(resolvePlatformHomeDir("~/metarelay", linuxCtx), "/home/alice/metarelay");
+  assert.equal(resolvePlatformHomeDir("~/.metarelay", linuxCtx), "/home/alice/.metarelay");
 });
 
 test("macOS (darwin) platform: browser open, default zsh, completion paths, and home resolution", () => {
@@ -89,7 +89,7 @@ test("macOS (darwin) platform: browser open, default zsh, completion paths, and 
   const bashHint = getCompletionInstallHint("bash", macCtx);
   assert.equal(bashHint.filePath, "/Users/alice/.bash_profile");
 
-  assert.equal(resolvePlatformHomeDir("~/metarelay", macCtx), "/Users/alice/metarelay");
+  assert.equal(resolvePlatformHomeDir("~/.metarelay", macCtx), "/Users/alice/.metarelay");
 });
 
 test("Windows (win32) platform: cmd start escaping, PowerShell detection, profile path, and home resolution", () => {
@@ -119,8 +119,8 @@ test("Windows (win32) platform: cmd start escaping, PowerShell detection, profil
   );
   assert.match(psHint.instructions, /metarelay completion powershell/);
 
-  assert.equal(resolvePlatformHomeDir("~/metarelay", winCtx), "C:\\Users\\alice\\metarelay");
-  assert.equal(resolvePlatformHomeDir("~\\metarelay", winCtx), "C:\\Users\\alice\\metarelay");
+  assert.equal(resolvePlatformHomeDir("~/.metarelay", winCtx), "C:\\Users\\alice\\.metarelay");
+  assert.equal(resolvePlatformHomeDir("~\\.metarelay", winCtx), "C:\\Users\\alice\\.metarelay");
 });
 
 test("Tab completion resolves commands, subcommands, flags, presets, and live server IDs", async () => {

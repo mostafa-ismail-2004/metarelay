@@ -50,7 +50,7 @@ export async function runWorkflowsCommand(
       return 0;
     }
     if (workflows.length === 0) {
-      io.stdout("No workflows found in ~/metarelay/workflows (run `metarelay workflows seed`).\n");
+      io.stdout("No workflows found in ~/.metarelay/workflows (run `metarelay workflows seed`).\n");
       return 0;
     }
     for (const w of workflows) {

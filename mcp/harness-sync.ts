@@ -58,13 +58,19 @@ function toConfigOverrides(paths: HarnessPaths): Partial<Record<string, string>>
   };
 }
 
+const LEGACY_FOUR_IDS = ["codex", "claude", "openclaw", "antigravity"] as const;
+
 export async function syncAllHarnesses(
   mcpUrl: string,
-  paths: HarnessPaths = defaultHarnessPaths(),
+  paths?: HarnessPaths,
 ): Promise<HarnessSyncResult[]> {
-  return syncAllRegisteredHarnesses(mcpUrl, {
-    configPaths: toConfigOverrides(paths),
-  });
+  if (paths) {
+    return syncAllRegisteredHarnesses(mcpUrl, {
+      configPaths: toConfigOverrides(paths),
+      onlyIds: LEGACY_FOUR_IDS,
+    });
+  }
+  return syncAllRegisteredHarnesses(mcpUrl);
 }
 
 /**
@@ -73,11 +79,15 @@ export async function syncAllHarnesses(
  */
 export async function scanInstalledHarnesses(
   mcpUrl: string,
-  paths: HarnessPaths = defaultHarnessPaths(),
+  paths?: HarnessPaths,
 ): Promise<DetectedHarness[]> {
-  return scanAllRegisteredHarnesses(mcpUrl, {
-    configPaths: toConfigOverrides(paths),
-  });
+  if (paths) {
+    return scanAllRegisteredHarnesses(mcpUrl, {
+      configPaths: toConfigOverrides(paths),
+      onlyIds: LEGACY_FOUR_IDS,
+    });
+  }
+  return scanAllRegisteredHarnesses(mcpUrl);
 }
 
 export interface RuntimeState {

@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { harnessErrorMessage } from "../harnesses/process.js";
+import { executeHarness } from "../harnesses/execution.js";
 import { getWorkflowAdapter } from "../harnesses/registry.js";
 import type { WorkflowInvocation } from "../harnesses/types.js";
 import type { WorkflowHistoryStore, WorkflowRunRecord } from "./history.js";
@@ -15,7 +16,7 @@ export interface RunWorkflowOptions {
   executor?: (
     invocation: HarnessInvocation,
     timeoutMs: number,
-  ) => Promise<{ exitCode: number | null; output: string }>;
+  ) => Promise<{ exitCode: number | null; output: string; error?: string }>;
 }
 
 /**
@@ -44,41 +45,13 @@ export function buildHarnessInvocation(params: {
 async function defaultSpawnExecutor(
   invocation: HarnessInvocation,
   timeoutMs: number,
-): Promise<{ exitCode: number | null; output: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(invocation.command, invocation.args, {
-      stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
-    });
-
-    const chunks: string[] = [];
-    child.stdout.on("data", (d: Buffer) => chunks.push(d.toString("utf8")));
-    child.stderr.on("data", (d: Buffer) => chunks.push(d.toString("utf8")));
-
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-    }, timeoutMs);
-
-    child.once("error", (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      if (timedOut) {
-        chunks.push(`\n[metarelay] Workflow timed out after ${timeoutMs}ms\n`);
-      }
-      resolve({ exitCode: timedOut ? 124 : code, output: chunks.join("") });
-    });
-
-    if (invocation.stdin !== undefined) {
-      child.stdin.write(invocation.stdin);
-    }
-    child.stdin.end();
-  });
+): Promise<{ exitCode: number | null; output: string; error?: string }> {
+  const result = await executeHarness(invocation, "workflow", timeoutMs, getWorkflowAdapter(invocation.harness)?.execution);
+  return {
+    exitCode: result.exitCode,
+    output: result.error ? result.output : [result.output, result.stderr].filter(Boolean).join("\n"),
+    error: result.error,
+  };
 }
 
 export class WorkflowRunner {
@@ -143,11 +116,11 @@ export class WorkflowRunner {
       return await this.history.completeRun(record, {
         status: succeeded ? "succeeded" : "failed",
         exitCode: result.exitCode,
-        output: result.output,
-        error: succeeded ? undefined : `Harness exited with code ${String(result.exitCode)}`,
+        output: succeeded ? result.output : harnessErrorMessage(result.output),
+        error: succeeded ? undefined : harnessErrorMessage(result.error || result.output.trim() || `Harness exited with code ${String(result.exitCode)}`),
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = harnessErrorMessage(err);
       return await this.history.completeRun(record, {
         status: "failed",
         exitCode: 1,

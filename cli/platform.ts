@@ -152,7 +152,7 @@ export function resolvePlatformHomeDir(
   ctx: PlatformContext = currentPlatformContext(),
 ): string {
   const pathMod = ctx.platform === "win32" ? path.win32 : path.posix;
-  const raw = ctx.env.METARELAY_HOME ?? configuredHome ?? "~/metarelay";
+  const raw = ctx.env.METARELAY_HOME ?? configuredHome ?? "~/.metarelay";
   if (raw === "~") return ctx.homeDir;
   if (raw.startsWith("~/") || raw.startsWith("~\\")) {
     return pathMod.join(ctx.homeDir, raw.slice(2));

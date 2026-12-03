@@ -14,7 +14,7 @@ const WORKFLOW_TOOLS: Tool[] = [
   {
     name: "workflow_list",
     description:
-      "List named reusable Markdown workflows under ~/metarelay/workflows/ with title, description, tags, and optional cron schedule.",
+      "List named reusable Markdown workflows under ~/.metarelay/workflows/ with title, description, tags, and optional cron schedule.",
     inputSchema: {
       type: "object",
       properties: {

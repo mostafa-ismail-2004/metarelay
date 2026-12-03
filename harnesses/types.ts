@@ -1,3 +1,5 @@
+import type { HarnessProcessInvocation, HarnessProcessResult } from "./process.js";
+
 export const THINKING_EFFORT_ORDER = [
   "low",
   "medium",
@@ -13,6 +15,10 @@ export const HARNESS_IDS = [
   "claude",
   "openclaw",
   "antigravity",
+  "cursor",
+  "opencode",
+  "hermes",
+  "vscode",
 ] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 export type RelayHarness = HarnessId;
@@ -25,7 +31,7 @@ export interface RelayTurn {
 }
 
 export interface RelaySessionSummary {
-  harness: RelayHarness;
+  harness: RelayHarness | (string & {});
   sessionId: string;
   title: string;
   cwd?: string;
@@ -53,6 +59,8 @@ export const NATIVE_COMPACTION_HARNESSES = [
   "codex",
   "claude",
   "agy",
+  "cursor",
+  "opencode",
 ] as const;
 export type NativeCompactionHarnessId =
   (typeof NATIVE_COMPACTION_HARNESSES)[number];
@@ -124,11 +132,8 @@ export interface UnifiedHarnessStatus extends DetectedHarness {
   checkedAt: string;
 }
 
-export interface CompactionInvocation {
+export interface CompactionInvocation extends HarnessProcessInvocation {
   harness: NativeCompactionHarnessId;
-  command: string;
-  args: string[];
-  stdin?: string;
 }
 
 export interface HarnessProbeContext {
@@ -148,11 +153,15 @@ export interface HarnessCompactionAdapter {
   }): CompactionInvocation;
 }
 
-export interface WorkflowInvocation {
+export interface WorkflowInvocation extends HarnessProcessInvocation {
   harness: string;
-  command: string;
-  args: string[];
-  stdin?: string;
+}
+
+export type HarnessExecutionPurpose = "compaction" | "workflow";
+
+export interface HarnessExecutionPolicy {
+  prepare(invocation: HarnessProcessInvocation, purpose: HarnessExecutionPurpose): HarnessProcessInvocation;
+  interpret(result: HarnessProcessResult, purpose: HarnessExecutionPurpose): HarnessProcessResult;
 }
 
 export interface HarnessWorkflowAdapter {
@@ -179,4 +188,5 @@ export interface HarnessAdapter {
   compaction?: HarnessCompactionAdapter;
   sessions?: HarnessSessionAdapter;
   workflow?: HarnessWorkflowAdapter;
+  execution?: HarnessExecutionPolicy;
 }

@@ -2,7 +2,7 @@
 
 ## MetaRelay — Shared Workspace, Skills, Memory & Session Relay
 
-Use MetaRelay's MCP tools (`memory_*`, `skill_*`, `workflow_*`, `relay_*`) for shared context across harnesses — never read or write `~/metarelay/` with raw file or shell tools.
+Use MetaRelay's MCP tools (`memory_*`, `skill_*`, `workflow_*`, `relay_*`) for shared context across harnesses — never read or write `~/.metarelay/` with raw file or shell tools.
 
 - **Session Relay & Handoffs**: When given a staged handoff ID (`hr_...`), call `relay_pull(handoffId)` first to load the prepared context. To pull directly from another harness, call `relay_list_sessions` + `relay_extract(harness, sessionId?, mode?, compactionHarness?, compactionEffort?)` (if `RAW_CONTEXT_TOO_LARGE` is returned, choose one of the returned `readyHarnesses` or ask the user and re-call with `mode: "compact"`).
 - **Before non-trivial tasks or handoffs**: call `memory_brief` to load `USER.md`, recent `short-term.md` highlights, and the summary catalog of all long-term memories.

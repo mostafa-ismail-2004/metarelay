@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   defaultProbeRunner,
+  probeCompactionHarness,
   listCompactionAdapters,
   parseAgyModelOptions,
   readClaudeCachedModelOptions,
@@ -75,6 +76,6 @@ export class HarnessHealthTracker {
       runner: this.runner,
       now: this.now,
     };
-    return Promise.all(listCompactionAdapters().map((adapter) => adapter.compaction.probeAuth(ctx)));
+    return Promise.all(listCompactionAdapters().map((adapter) => probeCompactionHarness(adapter, ctx)));
   }
 }

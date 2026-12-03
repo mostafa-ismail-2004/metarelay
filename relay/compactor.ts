@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { executeHarness, HARNESS_EXECUTION_POLICY_VERSION } from "../harnesses/execution.js";
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -21,7 +21,7 @@ import {
   type RelaySessionSummary,
   type RelayTurn,
 } from "./extractors.js";
-import { getCompactionAdapter } from "../harnesses/registry.js";
+import { getCompactionAdapter, getHarnessAdapter } from "../harnesses/registry.js";
 import type { CompactionInvocation } from "../harnesses/types.js";
 import {
   DEFAULT_THINKING_EFFORT,
@@ -92,7 +92,7 @@ export class RawContextTooLargeError extends Error {
   }
 }
 
-function isExactGptTokenCount(harness: RelayHarness, model?: string): boolean {
+function isExactGptTokenCount(harness: string, model?: string): boolean {
   return harness === "codex" || (typeof model === "string" && /\bgpt/i.test(model));
 }
 
@@ -153,53 +153,12 @@ export function buildCompactionInvocation(params: {
   });
 }
 
-async function defaultRelayExecutor(
+export async function defaultRelayExecutor(
   invocation: CompactionInvocation,
   timeoutMs: number,
 ): Promise<{ exitCode: number | null; output: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(invocation.command, invocation.args, {
-      stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
-    });
-
-    const stdoutChunks: string[] = [];
-    const stderrChunks: string[] = [];
-    child.stdout.on("data", (d: Buffer) => stdoutChunks.push(d.toString("utf8")));
-    child.stderr.on("data", (d: Buffer) => stderrChunks.push(d.toString("utf8")));
-
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-    }, timeoutMs);
-
-    child.once("error", (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      if (timedOut) {
-        resolve({
-          exitCode: 124,
-          output: `${stdoutChunks.join("")}\n[metarelay] Compaction timed out after ${timeoutMs}ms`,
-        });
-        return;
-      }
-      const stdout = stdoutChunks.join("").trim();
-      resolve({
-        exitCode: code,
-        output: stdout || stderrChunks.join("").trim(),
-      });
-    });
-
-    if (invocation.stdin !== undefined) {
-      child.stdin.write(invocation.stdin);
-    }
-    child.stdin.end();
-  });
+  const result = await executeHarness(invocation, "compaction", timeoutMs, getHarnessAdapter(invocation.harness)?.execution);
+  return { exitCode: result.exitCode, output: result.output };
 }
 
 function buildCompactionPrompt(session: RelaySessionSummary, olderTurns: RelayTurn[]): string {
@@ -428,6 +387,7 @@ export class RelayService {
           harness: session.harness,
           sessionId: session.sessionId,
           mtimeMs: session.mtimeMs,
+          executionPolicyVersion: HARNESS_EXECUTION_POLICY_VERSION,
           compactionHarness: chosenHarness,
           model: chosenModel,
           effort: effectiveEffort ?? "",

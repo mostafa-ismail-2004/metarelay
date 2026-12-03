@@ -1,12 +1,12 @@
 # Shared Skills System (`skills/`)
 
-The `skills/` module implements MetaRelay's **Progressive Disclosure** shared skills system under `~/metarelay/skills/`, plus the canonical MetaRelay bootstrap instructions for connected harnesses.
+The `skills/` module implements MetaRelay's **Progressive Disclosure** shared skills system under `~/.metarelay/skills/`, plus the canonical MetaRelay bootstrap instructions for connected harnesses.
 
 ---
 
 ## 3-Level Progressive Disclosure
 
-Instead of symlinking dozens of skill directories into every harness (which duplicates files and bloats prompts), MetaRelay stores skills once in `~/metarelay/skills/<name>/SKILL.md` and serves them over `/mcp`:
+Instead of symlinking dozens of skill directories into every harness (which duplicates files and bloats prompts), MetaRelay stores skills once in `~/.metarelay/skills/<name>/SKILL.md` and serves them over `/mcp`:
 
 1. **Level 1 — Metadata**: Compact 1-line-per-skill index (`name` + `description`) injected automatically into MCP `instructions` (up to 25 skills; above 25, directs agents to `skill_search` / `skill_list`).
 2. **Level 2 — Full Instructions**: `skill_load(name)` returns the full `SKILL.md` body and list of companion files.

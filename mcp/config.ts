@@ -5,16 +5,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { z } from "zod";
+import {
+  NATIVE_COMPACTION_HARNESSES,
+  type NativeCompactionHarnessId,
+} from "../harnesses/types.js";
 
 export const RELAY_MODES = ["raw", "compact"] as const;
 export type RelayMode = (typeof RELAY_MODES)[number];
 
-export const RELAY_COMPACTION_HARNESSES = [
-  "codex",
-  "claude",
-  "agy",
-] as const;
-export type RelayCompactionHarness = (typeof RELAY_COMPACTION_HARNESSES)[number];
+export const RELAY_COMPACTION_HARNESSES = NATIVE_COMPACTION_HARNESSES;
+export type RelayCompactionHarness = NativeCompactionHarnessId;
 
 export const MAX_RAW_RELAY_CHARS = 200_000;
 
@@ -138,7 +138,7 @@ export function resolveConfig(overrides?: {
       overrides?.homeDir ??
         process.env.METARELAY_HOME ??
         baseYaml.storage?.home ??
-        path.join(os.homedir(), "metarelay"),
+        path.join(os.homedir(), ".metarelay"),
     ),
   );
 
@@ -251,7 +251,7 @@ export function resolveConfig(overrides?: {
 }
 
 /**
- * Persists user relay preferences in ~/metarelay/config.yml without clobbering
+ * Persists user relay preferences in ~/.metarelay/config.yml without clobbering
  * other sections (`server`, `console`, `storage`, `harnesses`, `workflows`).
  */
 export async function updateUserRelayConfig(

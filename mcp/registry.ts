@@ -459,7 +459,7 @@ export class McpRegistry extends EventEmitter {
   }
 
   /**
-   * Watches ~/metarelay/mcp/ for manual terminal edits to servers.yaml.
+   * Watches ~/.metarelay/mcp/ for manual terminal edits to servers.yaml.
    */
   async startWatching(): Promise<void> {
     if (this.watcher) return;

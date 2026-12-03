@@ -1,5 +1,5 @@
 # MetaRelay default configuration (shipped with the codebase).
-# To override per-user without editing tracked files, create ~/metarelay/config.yml
+# To override per-user without editing tracked files, create ~/.metarelay/config.yml
 # or set METARELAY_* environment variables.
 
 server:
@@ -11,7 +11,7 @@ console:
   port: 5173
 
 storage:
-  home: ~/metarelay
+  home: ~/.metarelay
 
 harnesses:
   # Automatically update the `metarelay` MCP URL in detected harnesses on daemon start

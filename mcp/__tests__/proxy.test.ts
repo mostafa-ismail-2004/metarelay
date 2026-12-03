@@ -236,6 +236,12 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
       if (command === "openclaw") {
         return { exitCode: 0, stdout: "openclaw 1.0.0\n", stderr: "" };
       }
+      if (command === "cursor-agent") {
+        return { exitCode: 0, stdout: "Login successful", stderr: "" };
+      }
+      if (command === "opencode" || command === "hermes") {
+        return { exitCode: 0, stdout: "1.0.0\n", stderr: "" };
+      }
       return { exitCode: 1, stdout: "", stderr: "not found", errorCode: "ENOENT" };
     },
   });
@@ -299,16 +305,14 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
       }>;
     };
     assert.equal(harnessesRes.mcpEndpoint, `${daemon.config.baseUrl}/mcp`);
-    assert.deepEqual(
-      harnessesRes.harnesses.map((h) => h.id),
-      ["codex", "claude", "openclaw", "antigravity"],
-    );
-    assert.ok(harnessesRes.harnesses.every((h) => h.status === "ready" && h.ready === true));
-    assert.ok(harnessesRes.harnesses.every((h) => h.installed === true));
-    assert.equal(
-      harnessesRes.harnesses.find((h) => h.id === "openclaw")?.supportsCompaction,
-      false,
-    );
+    const byId = new Map(harnessesRes.harnesses.map((h) => [h.id, h]));
+    assert.ok(byId.has("codex"));
+    assert.ok(byId.has("cursor"));
+    assert.ok(byId.has("vscode"));
+    assert.equal(byId.get("codex")?.status, "ready");
+    assert.equal(byId.get("codex")?.installed, true);
+    assert.equal(byId.get("openclaw")?.supportsCompaction, false);
+    assert.equal(byId.get("vscode")?.supportsCompaction, false);
 
     const presetsRes = (await (
       await fetch(`${daemon.config.baseUrl}/api/mcp/presets`)
@@ -357,7 +361,22 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
   }
 });
 
-test("config.yml loads defaults and user ~/metarelay/config.yml overrides them", async () => {
+test("default storage uses the hidden home while explicit overrides remain supported", () => {
+  const previous = process.env.METARELAY_HOME;
+  try {
+    delete process.env.METARELAY_HOME;
+    assert.equal(resolveConfig().homeDir, path.join(os.homedir(), ".metarelay"));
+    assert.equal(resolveConfig().runtimeFile, path.join(os.homedir(), ".metarelay", ".state", "runtime.json"));
+    process.env.METARELAY_HOME = path.join(os.tmpdir(), "custom-metarelay-home");
+    assert.equal(resolveConfig().homeDir, process.env.METARELAY_HOME);
+    assert.equal(resolveConfig({ homeDir: "/tmp/explicit-metarelay-home" }).homeDir, path.resolve("/tmp/explicit-metarelay-home"));
+  } finally {
+    if (previous === undefined) delete process.env.METARELAY_HOME;
+    else process.env.METARELAY_HOME = previous;
+  }
+});
+
+test("config.yml loads defaults and user ~/.metarelay/config.yml overrides them", async () => {
   const home = await makeTempHome();
   try {
     const defaultCfg = resolveConfig({ homeDir: home });

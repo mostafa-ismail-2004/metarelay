@@ -5,7 +5,7 @@ description: Use MetaRelay's shared MCP tools for cross-harness memory, skills, 
 
 # MetaRelay — Shared Workspace Skill
 
-MetaRelay connects your local AI harnesses (Codex, Claude Code, OpenClaw, Antigravity) to one shared workspace. Always interact with shared skills, memory, workflows, and session relay through MetaRelay's MCP tools (`skill_*`, `memory_*`, `workflow_*`, `relay_*`) — **never** read or write `~/metarelay/` via raw shell or filesystem tools.
+MetaRelay connects your local AI harnesses (Codex, Claude Code, OpenClaw, Antigravity) to one shared workspace. Always interact with shared skills, memory, workflows, and session relay through MetaRelay's MCP tools (`skill_*`, `memory_*`, `workflow_*`, `relay_*`) — **never** read or write `~/.metarelay/` via raw shell or filesystem tools.
 
 ---
 

@@ -7,6 +7,7 @@ A lightweight, local-first workspace for people who use multiple AI agent harnes
 ```text
 metarelay/
 ├── config.yml         # Shipped default ports, paths, and harness sync settings
+├── harnesses/         # Harness adapters and shared process/error handling
 ├── cli/               # Cross-platform CLI (Linux/macOS/Windows) + tab completion
 │   └── docs/          # Detailed CLI documentation
 ├── mcp/               # Shared MCP Proxy daemon, OAuth 2.1, harness auto-sync
@@ -23,7 +24,7 @@ metarelay/
     └── docs/          # Detailed Workflows documentation
 ```
 
-User-authored configuration, secrets, and runtime state live under `~/metarelay/` so they survive repo upgrades.
+User-authored configuration, secrets, and runtime state live under `~/.metarelay/` so they survive repo upgrades.
 
 ## Quickstart
 
@@ -40,12 +41,13 @@ npm run start
 
 ## Configuration
 
-Defaults live in [`config.yml`](./config.yml). Override per-user without touching tracked files by creating `~/metarelay/config.yml` or setting `METARELAY_PORT`, `METARELAY_HOST`, `METARELAY_CONSOLE_PORT`, or `METARELAY_HOME`.
+Defaults live in [`config.yml`](./config.yml). Override per-user without touching tracked files by creating `~/.metarelay/config.yml` or setting `METARELAY_PORT`, `METARELAY_HOST`, `METARELAY_CONSOLE_PORT`, or `METARELAY_HOME`.
 
 When `harnesses.autoSyncOnStart` is enabled, starting MetaRelay automatically updates the `metarelay` MCP URL in all detected harnesses (Codex, Claude Code, OpenClaw, Antigravity) to match the active port.
 
 ## Feature Documentation
 
+- [Harness execution (`harnesses/docs/README.md`)](./harnesses/docs/README.md)
 - [CLI (`cli/docs/README.md`)](./cli/docs/README.md)
 - [MCP Proxy (`mcp/docs/README.md`)](./mcp/docs/README.md)
 - [Shared Memory (`memory/docs/README.md`)](./memory/docs/README.md)

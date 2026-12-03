@@ -1,6 +1,6 @@
 # Shared Markdown Memory (`memory/`)
 
-The `memory/` module implements MetaRelay's **2-tier shared Markdown memory** stored under `~/metarelay/memory/` and exposed simultaneously over MCP (`/mcp`), REST (`/api/memory/*`), and the CLI (`metarelay memory ...`).
+The `memory/` module implements MetaRelay's **2-tier shared Markdown memory** stored under `~/.metarelay/memory/` and exposed simultaneously over MCP (`/mcp`), REST (`/api/memory/*`), and the CLI (`metarelay memory ...`).
 
 ---
 
@@ -9,7 +9,7 @@ The `memory/` module implements MetaRelay's **2-tier shared Markdown memory** st
 ### Tier 1 — Short-Term Memory (`short-term.md`)
 - Timestamped, harness-attributed conversation highlights written via `memory_log` (serialized atomic append, conflict-free).
 - Triaged weekly into durable long-term templates and cleared via `memory_clear_short_term(expectedRevision)`.
-- Every clear saves a snapshot to `~/metarelay/memory/.archive/short-term-YYYY-Www-<ts>.md` and is **revision-guarded** so new highlights logged during consolidation are never lost.
+- Every clear saves a snapshot to `~/.metarelay/memory/.archive/short-term-YYYY-Www-<ts>.md` and is **revision-guarded** so new highlights logged during consolidation are never lost.
 
 ### Tier 2 — Long-Term Memory (Fixed Templates + Required `summary` Frontmatter)
 Agents have full authority to write directly to long-term memory whenever signal is clearly durable:

@@ -72,7 +72,7 @@ export async function runSkillsCommand(
       return 0;
     }
     if (skills.length === 0) {
-      io.stdout("No shared skills installed in ~/metarelay/skills.\n");
+      io.stdout("No shared skills installed in ~/.metarelay/skills.\n");
       return 0;
     }
     for (const s of skills) {
