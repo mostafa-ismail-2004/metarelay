@@ -23,9 +23,11 @@ import {
   type HarnessProbeContext,
   type HarnessSessionAdapter,
   type HarnessSyncResult,
+  type HarnessWorkflowAdapter,
   type ProbeCommandResult,
   type ProbeRunner,
   type UnifiedHarnessStatus,
+  type WorkflowInvocation,
 } from "./types.js";
 
 const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
@@ -501,6 +503,16 @@ const codexAdapter: HarnessAdapter = {
     },
   },
   sessions: codexSessionAdapter,
+  workflow: {
+    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
+      const args = ["exec"];
+      if (model) {
+        args.push("-c", `model="${model}"`);
+      }
+      args.push("-");
+      return { harness: "codex", command: "codex", args, stdin: prompt };
+    },
+  },
 };
 
 const claudeAdapter: HarnessAdapter = {
@@ -602,6 +614,15 @@ const claudeAdapter: HarnessAdapter = {
     },
   },
   sessions: claudeSessionAdapter,
+  workflow: {
+    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
+      const args = ["-p"];
+      if (model) {
+        args.push("--model", model);
+      }
+      return { harness: "claude", command: "claude", args, stdin: prompt };
+    },
+  },
 };
 
 const openclawAdapter: HarnessAdapter = {
@@ -683,6 +704,16 @@ const openclawAdapter: HarnessAdapter = {
     };
   },
   sessions: openclawSessionAdapter,
+  workflow: {
+    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
+      const args = ["agent", "--local"];
+      if (model) {
+        args.push("--model", model);
+      }
+      args.push("-m", prompt);
+      return { harness: "openclaw", command: "openclaw", args };
+    },
+  },
 };
 
 const antigravityAdapter: HarnessAdapter = {
@@ -791,6 +822,15 @@ const antigravityAdapter: HarnessAdapter = {
     },
   },
   sessions: antigravitySessionAdapter,
+  workflow: {
+    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
+      const args = ["-p"];
+      if (model) {
+        args.push("--model", model);
+      }
+      return { harness: "antigravity", command: "agy", args, stdin: prompt };
+    },
+  },
 };
 
 export const BUILT_IN_HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
@@ -820,6 +860,22 @@ export function listSessionAdapters(): Array<
   return registeredAdapters.filter(
     (a): a is HarnessAdapter & { sessions: HarnessSessionAdapter } => Boolean(a.sessions),
   );
+}
+
+export function listWorkflowAdapters(): Array<
+  HarnessAdapter & { workflow: HarnessWorkflowAdapter }
+> {
+  return registeredAdapters.filter(
+    (a): a is HarnessAdapter & { workflow: HarnessWorkflowAdapter } => Boolean(a.workflow),
+  );
+}
+
+export function getWorkflowAdapter(
+  idOrAlias: string,
+): (HarnessAdapter & { workflow: HarnessWorkflowAdapter }) | undefined {
+  const adapter = getHarnessAdapter(idOrAlias);
+  if (!adapter?.workflow) return undefined;
+  return adapter as HarnessAdapter & { workflow: HarnessWorkflowAdapter };
 }
 
 export function getHarnessAdapter(idOrAlias: string): HarnessAdapter | undefined {
@@ -955,6 +1011,7 @@ export async function probeAllHarnesses(options: {
           label: report.label || adapter.label,
           provider: report.provider || adapter.provider,
           supportsCompaction: true,
+          supportsWorkflow: Boolean(adapter.workflow),
           compactionId: adapter.compaction.compactionId,
           status: report.status,
           ready: report.status === "ready",
@@ -978,6 +1035,7 @@ export async function probeAllHarnesses(options: {
           label: adapter.label,
           provider: adapter.provider,
           supportsCompaction: false,
+          supportsWorkflow: Boolean(adapter.workflow),
           status: cli.status,
           ready: cli.status === "ready",
           models: [],
@@ -998,6 +1056,7 @@ export async function probeAllHarnesses(options: {
         label: adapter.label,
         provider: adapter.provider,
         supportsCompaction: false,
+        supportsWorkflow: Boolean(adapter.workflow),
         status: fallbackStatus,
         ready: fallbackStatus === "ready",
         models: [],

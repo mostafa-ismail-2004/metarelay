@@ -3,11 +3,22 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
+import { getWorkflowAdapter, listWorkflowAdapters } from "../harnesses/registry.js";
 
 export const WORKFLOW_NAME_REGEX = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const WORKFLOW_ID_REGEX = /^wf_[a-f0-9]{8,}$/;
-export const WORKFLOW_HARNESSES = ["auto", "codex", "claude", "openclaw"] as const;
-export type WorkflowHarness = (typeof WORKFLOW_HARNESSES)[number];
+export const WORKFLOW_HARNESSES = [
+  "auto",
+  "codex",
+  "claude",
+  "openclaw",
+  "antigravity",
+] as const;
+export type WorkflowHarness = string;
+
+export function getWorkflowHarnessIds(): string[] {
+  return ["auto", ...listWorkflowAdapters().map((a) => a.id)];
+}
 
 export function generateWorkflowId(): string {
   return `wf_${crypto.randomBytes(4).toString("hex")}`;
@@ -35,7 +46,15 @@ export const workflowScheduleSchema = z.object({
       "Must be a valid 5-field cron expression (e.g. '0 17 * * 5')",
     ),
   enabled: z.boolean().default(false),
-  harness: z.enum(WORKFLOW_HARNESSES).default("auto"),
+  harness: z
+    .string()
+    .trim()
+    .min(1)
+    .default("auto")
+    .refine(
+      (val) => val === "auto" || Boolean(getWorkflowAdapter(val)),
+      "Unsupported workflow harness",
+    ),
   model: z.string().min(1).max(120).optional(),
   timeoutMs: z.number().int().min(5_000).max(3_600_000).default(300_000),
 });

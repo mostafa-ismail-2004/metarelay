@@ -1,13 +1,10 @@
 import { spawn } from "node:child_process";
+import { getWorkflowAdapter } from "../harnesses/registry.js";
+import type { WorkflowInvocation } from "../harnesses/types.js";
 import type { WorkflowHistoryStore, WorkflowRunRecord } from "./history.js";
 import type { WorkflowDocument, WorkflowHarness, WorkflowStore } from "./store.js";
 
-export interface HarnessInvocation {
-  harness: Exclude<WorkflowHarness, "auto">;
-  command: string;
-  args: string[];
-  stdin?: string;
-}
+export type HarnessInvocation = WorkflowInvocation;
 
 export interface RunWorkflowOptions {
   trigger?: "manual" | "schedule" | "api";
@@ -37,30 +34,11 @@ export function buildHarnessInvocation(params: {
     params.workflow.body.trim(),
   ].join("\n");
 
-  if (params.harness === "codex") {
-    const args = ["exec"];
-    if (params.model) {
-      args.push("-c", `model="${params.model}"`);
-    }
-    args.push("-");
-    return { harness: "codex", command: "codex", args, stdin: prompt };
+  const adapter = getWorkflowAdapter(params.harness);
+  if (!adapter) {
+    throw new Error(`Harness "${params.harness}" does not support CLI workflow execution.`);
   }
-
-  if (params.harness === "claude") {
-    const args = ["-p"];
-    if (params.model) {
-      args.push("--model", params.model);
-    }
-    return { harness: "claude", command: "claude", args, stdin: prompt };
-  }
-
-  // openclaw
-  const args = ["agent", "--local"];
-  if (params.model) {
-    args.push("--model", params.model);
-  }
-  args.push("-m", prompt);
-  return { harness: "openclaw", command: "openclaw", args };
+  return adapter.workflow.buildInvocation({ prompt, model: params.model });
 }
 
 async function defaultSpawnExecutor(

@@ -48,7 +48,7 @@ const configFileSchema = z.object({
     .optional(),
   workflows: z
     .object({
-      defaultHarness: z.enum(["codex", "claude", "openclaw"]).optional(),
+      defaultHarness: z.string().min(1).optional(),
     })
     .optional(),
   relay: z
@@ -86,7 +86,7 @@ export interface MetaRelayConfig {
   consolePort: number;
   consoleUrl: string;
   autoSyncHarnesses: boolean;
-  defaultWorkflowHarness: "codex" | "claude" | "openclaw";
+  defaultWorkflowHarness: string;
   relay: RelayConfig;
 }
 
@@ -197,11 +197,7 @@ export function resolveConfig(overrides?: {
     true;
 
   const defaultWorkflowHarness =
-    (process.env.METARELAY_DEFAULT_WORKFLOW_HARNESS as
-      | "codex"
-      | "claude"
-      | "openclaw"
-      | undefined) ??
+    process.env.METARELAY_DEFAULT_WORKFLOW_HARNESS ??
     userYaml.workflows?.defaultHarness ??
     baseYaml.workflows?.defaultHarness ??
     "codex";

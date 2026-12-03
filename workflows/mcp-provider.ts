@@ -2,8 +2,8 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import type { BuiltInToolProvider } from "../mcp/proxy-server.js";
 import type { WorkflowHistoryStore } from "./history.js";
 import {
-  WORKFLOW_HARNESSES,
   WorkflowConflictError,
+  getWorkflowHarnessIds,
   type WorkflowSchedule,
   type WorkflowStore,
 } from "./store.js";
@@ -51,7 +51,7 @@ const WORKFLOW_TOOLS: Tool[] = [
           properties: {
             cron: { type: "string" },
             enabled: { type: "boolean" },
-            harness: { type: "string", enum: [...WORKFLOW_HARNESSES] },
+            harness: { type: "string", enum: getWorkflowHarnessIds() },
             model: { type: "string" },
             timeoutMs: { type: "number" },
           },

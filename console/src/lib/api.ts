@@ -20,6 +20,7 @@ export interface HostHarness {
   installed: boolean;
   synced: boolean;
   supportsCompaction: boolean;
+  supportsWorkflow: boolean;
   compactionId?: NativeCompactionHarnessId;
   status: HarnessHealthStatus;
   ready: boolean;
@@ -176,7 +177,7 @@ export interface SkillFileContent {
   content: string;
 }
 
-export type WorkflowHarness = "auto" | "codex" | "claude" | "openclaw";
+export type WorkflowHarness = string;
 
 export interface WorkflowSchedule {
   cron: string;

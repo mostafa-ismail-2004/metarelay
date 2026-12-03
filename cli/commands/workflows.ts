@@ -5,9 +5,9 @@ import { WorkflowHistoryStore } from "../../workflows/history.js";
 import { WorkflowRunner } from "../../workflows/runner.js";
 import { syncOsSchedules } from "../../workflows/scheduler.js";
 import {
-  WORKFLOW_HARNESSES,
   WorkflowConflictError,
   WorkflowStore,
+  getWorkflowHarnessIds,
   workflowScheduleSchema,
   type WorkflowHarness,
 } from "../../workflows/store.js";
@@ -183,18 +183,16 @@ export async function runWorkflowsCommand(
       allowPositionals: true,
     });
     const name = parsed.positionals[0];
+    const validHarnesses = getWorkflowHarnessIds();
     if (!name || !parsed.values.cron) {
       io.stderr(
-        'Usage: metarelay workflows schedule <name> --cron "<expr>" [--harness <auto|codex|claude|openclaw>] [--model <id>] [--disable] [--no-sync]\n',
+        `Usage: metarelay workflows schedule <name> --cron "<expr>" [--harness <${validHarnesses.join("|")}>] [--model <id>] [--disable] [--no-sync]\n`,
       );
       return 1;
     }
-    if (
-      parsed.values.harness &&
-      !WORKFLOW_HARNESSES.includes(parsed.values.harness as WorkflowHarness)
-    ) {
+    if (parsed.values.harness && !validHarnesses.includes(parsed.values.harness)) {
       io.stderr(
-        `Invalid harness "${parsed.values.harness}". Expected: ${WORKFLOW_HARNESSES.join(", ")}\n`,
+        `Invalid harness "${parsed.values.harness}". Expected: ${validHarnesses.join(", ")}\n`,
       );
       return 1;
     }
@@ -289,12 +287,10 @@ export async function runWorkflowsCommand(
       );
       return 1;
     }
-    if (
-      parsed.values.harness &&
-      !WORKFLOW_HARNESSES.includes(parsed.values.harness as WorkflowHarness)
-    ) {
+    const validHarnesses = getWorkflowHarnessIds();
+    if (parsed.values.harness && !validHarnesses.includes(parsed.values.harness)) {
       io.stderr(
-        `Invalid harness "${parsed.values.harness}". Expected: ${WORKFLOW_HARNESSES.join(", ")}\n`,
+        `Invalid harness "${parsed.values.harness}". Expected: ${validHarnesses.join(", ")}\n`,
       );
       return 1;
     }

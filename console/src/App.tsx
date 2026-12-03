@@ -590,7 +590,7 @@ export function App() {
             ) : page === "skills" ? (
               <SkillsView onToast={showToast} />
             ) : page === "workflows" ? (
-              <WorkflowsView onToast={showToast} />
+              <WorkflowsView onToast={showToast} hostHarnesses={hostHarnesses} />
             ) : (
             <section>
               <div className="page-heading">

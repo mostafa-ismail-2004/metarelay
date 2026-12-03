@@ -113,6 +113,7 @@ export interface UnifiedHarnessStatus extends DetectedHarness {
   label: string;
   provider: string;
   supportsCompaction: boolean;
+  supportsWorkflow: boolean;
   compactionId?: NativeCompactionHarnessId;
   status: HarnessHealthStatus;
   ready: boolean;
@@ -147,6 +148,17 @@ export interface HarnessCompactionAdapter {
   }): CompactionInvocation;
 }
 
+export interface WorkflowInvocation {
+  harness: string;
+  command: string;
+  args: string[];
+  stdin?: string;
+}
+
+export interface HarnessWorkflowAdapter {
+  buildInvocation(params: { prompt: string; model?: string }): WorkflowInvocation;
+}
+
 export interface HarnessAdapter {
   id: string;
   aliases?: readonly string[];
@@ -166,4 +178,5 @@ export interface HarnessAdapter {
   }>;
   compaction?: HarnessCompactionAdapter;
   sessions?: HarnessSessionAdapter;
+  workflow?: HarnessWorkflowAdapter;
 }

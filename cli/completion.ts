@@ -218,7 +218,7 @@ export async function completeArgs(
           : ["codex", "claude", "agy"];
       return filterPrefix(choices, current);
     }
-    return filterPrefix(["auto", "codex", "claude", "openclaw"], current);
+    return filterPrefix(["auto", "codex", "claude", "openclaw", "antigravity"], current);
   }
   if (prev === "--mode") {
     return filterPrefix(["raw", "compact"], current);

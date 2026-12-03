@@ -3,6 +3,7 @@ import { Icon } from "./Icons";
 import {
   ApiError,
   metaRelayApi,
+  type HostHarness,
   type WorkflowDocument,
   type WorkflowHarness,
   type WorkflowMeta,
@@ -10,7 +11,6 @@ import {
   type WorkflowRunStatus,
 } from "../lib/api";
 
-const HARNESS_OPTIONS: WorkflowHarness[] = ["auto", "codex", "claude", "openclaw"];
 const CRON_PRESETS: Array<[string, string]> = [
   ["Weekdays 9am", "0 9 * * 1-5"],
   ["Fridays 5pm", "0 17 * * 5"],
@@ -45,7 +45,13 @@ function runStatusBadgeClass(status: WorkflowRunStatus): string {
   return "badge";
 }
 
-export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
+export function WorkflowsView({
+  onToast,
+  hostHarnesses,
+}: {
+  onToast: (msg: string) => void;
+  hostHarnesses: HostHarness[];
+}) {
   const [workflows, setWorkflows] = useState<WorkflowMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -378,6 +384,21 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
     }
   }
 
+  const harnessOptions = useMemo(() => {
+    const opts: Array<{ id: string; label: string }> = [{ id: "auto", label: "Auto" }];
+    const seen = new Set<string>(["auto"]);
+    for (const h of hostHarnesses) {
+      if (h.supportsWorkflow && h.installed) {
+        seen.add(h.id);
+        opts.push({ id: h.id, label: h.name });
+      }
+    }
+    if (schedHarness && !seen.has(schedHarness)) {
+      opts.push({ id: schedHarness, label: schedHarness });
+    }
+    return opts;
+  }, [hostHarnesses, schedHarness]);
+
   return (
     <section>
       <div className="page-heading">
@@ -481,7 +502,22 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                 const isRunning = Boolean(runningNames[item.name]);
                 const sched = item.schedule;
 
-                return (
+                const harnessOptions = useMemo(() => {
+    const opts: Array<{ id: string; label: string }> = [{ id: "auto", label: "Auto" }];
+    const seen = new Set<string>(["auto"]);
+    for (const h of hostHarnesses) {
+      if (h.supportsWorkflow && h.installed) {
+        seen.add(h.id);
+        opts.push({ id: h.id, label: h.name });
+      }
+    }
+    if (schedHarness && !seen.has(schedHarness)) {
+      opts.push({ id: schedHarness, label: schedHarness });
+    }
+    return opts;
+  }, [hostHarnesses, schedHarness]);
+
+  return (
                   <article
                     key={item.id}
                     className={`ws-collection-item ${isSelected ? "selected" : ""}`}
@@ -710,9 +746,9 @@ export function WorkflowsView({ onToast }: { onToast: (msg: string) => void }) {
                               setSchedHarness(e.target.value as WorkflowHarness)
                             }
                           >
-                            {HARNESS_OPTIONS.map((h) => (
-                              <option key={h} value={h}>
-                                {h}
+                            {harnessOptions.map((h) => (
+                              <option key={h.id} value={h.id}>
+                                {h.label}
                               </option>
                             ))}
                           </select>
