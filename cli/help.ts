@@ -346,7 +346,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
   },
   "relay:extract": {
     usage:
-      "metarelay relay extract <harness> [sessionId] [--raw | --compact] [--compaction-harness <h>] [--model <id>] [--effort <low|medium|high|xhigh|max>] [--keep-turns <n>] [--json]",
+      "metarelay relay extract <harness> [sessionId] [--raw | --compact] [--compaction-harness <h>] [--model <id>] [--effort <none|minimal|low|default|medium|high|xhigh|max>] [--keep-turns <n>] [--json]",
     summary:
       "Extract conversation context from a native session using saved mode preference unless overridden (effort defaults to medium).",
   },

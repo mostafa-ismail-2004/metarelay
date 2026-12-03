@@ -18,6 +18,9 @@ import {
 } from "../lib/api";
 
 const EFFORT_LABELS: Record<string, string> = {
+  none: "None",
+  minimal: "Minimal",
+  default: "Default",
   low: "Low",
   medium: "Medium",
   high: "High",
@@ -432,7 +435,9 @@ export function RelayView({
     if (activeEffortLevels.length === 0) return;
     setCompactionEffort((prev) => {
       if (activeEffortLevels.includes(prev)) return prev;
-      return activeEffortLevels.includes("medium") ? "medium" : activeEffortLevels[0];
+      return activeEffortLevels.includes("medium")
+        ? "medium"
+        : activeEffortLevels.includes("default") ? "default" : activeEffortLevels[0];
     });
   }, [activeEffortLevels, cancelEffortAnim]);
 

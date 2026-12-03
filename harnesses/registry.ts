@@ -1,3 +1,4 @@
+import { parseCursorModelOptions } from "./cursor-models.js";
 import { codexExecution, claudeExecution, antigravityExecution, cursorExecution, opencodeExecution, nativeExecution } from "./execution.js";
 import { harnessErrorMessage, runHarnessProcess } from "./process.js";
 import fs from "node:fs";
@@ -971,28 +972,6 @@ const antigravityAdapter: HarnessAdapter = {
   },
 };
 
-function parseSimpleCliModels(output: string): HarnessModelOption[] {
-  const seen = new Set<string>();
-  const out: HarnessModelOption[] = [];
-  for (const line of output.split(/\r?\n/)) {
-    const trimmed = line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim();
-    if (!trimmed || /^(available|models|name|id|error)/i.test(trimmed)) continue;
-    const match =
-      trimmed.match(/^([a-z0-9._:/-]+)(?:\s+-\s+|\s+)(.+)?$/i) ??
-      trimmed.match(/^([a-z0-9._:/-]+)$/i);
-    if (!match) continue;
-    const id = match[1].trim();
-    if (!id || id.toLowerCase() === "default" || seen.has(id)) continue;
-    seen.add(id);
-    out.push({
-      id,
-      ...(match[2]?.trim() ? { label: match[2].trim() } : {}),
-      effortLevels: [],
-    });
-  }
-  return out;
-}
-
 const cursorAdapter: HarnessAdapter = {
   execution: cursorExecution,
   id: "cursor",
@@ -1049,7 +1028,7 @@ const cursorAdapter: HarnessAdapter = {
           MODEL_DISCOVERY_TIMEOUT_MS,
         );
         const modelOptions =
-          modelsRes.exitCode === 0 ? parseSimpleCliModels(modelsRes.stdout) : [];
+          modelsRes.exitCode === 0 ? parseCursorModelOptions(modelsRes.stdout) : [];
         const modelDiagnostic = `${modelsRes.stderr}\n${modelsRes.stdout}`.trim();
         if (modelsRes.exitCode !== 0 && /authentication required|not logged in|unauthenticated|invalid.{0,20}token|token.{0,20}expired/i.test(modelDiagnostic)) {
           return {
@@ -1093,9 +1072,16 @@ const cursorAdapter: HarnessAdapter = {
         checkedAt,
       };
     },
-    buildInvocation: ({ model, prompt }): CompactionInvocation => {
+    buildInvocation: ({ model, effort, effortModelIds, prompt }): CompactionInvocation => {
       const args = ["-p", "--mode", "ask"];
-      if (model) args.push("--model", model);
+      let resolvedModel = model;
+      if (model && effortModelIds && Object.keys(effortModelIds).length > 0) {
+        resolvedModel = effortModelIds[effort];
+        if (!resolvedModel) {
+          throw new Error(`Cursor model "${model}" does not support thinking effort "${effort}".`);
+        }
+      }
+      if (resolvedModel) args.push("--model", resolvedModel);
       return { harness: "cursor", command: "cursor-agent", args, stdin: prompt };
     },
   },

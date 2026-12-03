@@ -53,5 +53,11 @@ global trust. Workspace provisioning and the setup script are deferred.
 The default data directory is `~/.metarelay`; `METARELAY_HOME` and explicit home
 overrides still take precedence. The source checkout keeps its existing name.
 
+Cursor discovery groups native model IDs by thinking effort and retains an
+`effortModelIds` map to the exact advertised IDs. Fast and Thinking variants
+remain separate model choices. The existing slider includes None and Minimal
+where advertised; a bare alias is exposed as Default when its catalog doesn't
+state the effort. No Medium alias or model ID is invented for that case.
+
 Run `npm test` for real subprocess failure tests and an API integration test that
 checks daemon health, workflow history, and successful retries after failures.

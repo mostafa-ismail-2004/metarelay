@@ -1,7 +1,10 @@
 import type { HarnessProcessInvocation, HarnessProcessResult } from "./process.js";
 
 export const THINKING_EFFORT_ORDER = [
+  "none",
+  "minimal",
   "low",
+  "default",
   "medium",
   "high",
   "xhigh",

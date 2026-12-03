@@ -20,5 +20,5 @@ Retroactive cross-harness context extraction & optional AI compaction so you can
 - **CLI (`cli/commands/relay.ts`)**:
   - `metarelay relay list [--harness all|codex|claude|openclaw|antigravity] [--limit N] [--json]`
   - `metarelay relay harnesses [--json]`
-  - `metarelay relay extract <harness> [sessionId] [--raw | --compact --compaction-harness <codex|claude|agy> [--model <m>] [--effort <low|medium|high|xhigh|max>]]`
+  - `metarelay relay extract <harness> [sessionId] [--raw | --compact --compaction-harness <codex|claude|agy> [--model <m>] [--effort <none|minimal|low|default|medium|high|xhigh|max>]]`
   - `metarelay relay config [get | set --mode raw|compact --keep-turns <n>]`

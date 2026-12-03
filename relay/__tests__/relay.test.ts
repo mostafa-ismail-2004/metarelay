@@ -332,6 +332,51 @@ test("normalizeRelayHarness resolves agy alias and rejects unknown harnesses", (
   assert.throws(() => normalizeRelayHarness("unknown"), /Unknown harness/);
 });
 
+test("REST compaction accepts Cursor slider levels and invokes the selected native effort variant", async () => {
+  const tmp = await makeTempDir();
+  const invocations: string[][] = [];
+  const models = [
+    "gpt-demo-fast - GPT Demo Fast",
+    "gpt-demo-none-fast - GPT Demo None Fast",
+    "gpt-demo-minimal-fast - GPT Demo Minimal Fast",
+    "gpt-demo-high-fast - GPT Demo High Fast",
+    "gpt-demo-extra-high-fast - GPT Demo Extra High Fast",
+  ].join("\n");
+  const daemon = await createMetaRelayDaemon({
+    homeDir: path.join(tmp, "home"), port: 0, watchRegistry: false, serveConsole: false, syncHarnesses: false,
+    relayRoots: await seedMockHarnessSessions(tmp),
+    relayProbeRunner: async (command, args) => command === "cursor-agent"
+      ? { exitCode: 0, stdout: args[0] === "status" ? "Logged in" : models, stderr: "" }
+      : { exitCode: 1, stdout: "", stderr: "not installed", errorCode: "ENOENT" },
+    relayExecutor: async (invocation) => {
+      invocations.push(invocation.args);
+      return { exitCode: 0, output: "Compacted summary" };
+    },
+  });
+  try {
+    const baseUrl = await daemon.start();
+    for (const [level, nativeId] of [
+      ["none", "gpt-demo-none-fast"], ["minimal", "gpt-demo-minimal-fast"],
+      ["default", "gpt-demo-fast"], ["xhigh", "gpt-demo-extra-high-fast"],
+    ]) {
+      const response = await fetch(`${baseUrl}/api/relay/extract`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ harness: "codex", mode: "compact", compactionHarness: "cursor", compactionModel: "gpt-demo-fast", compactionEffort: level, keepRecentTurns: 1 }),
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      const body = await response.json() as { compactionEffort: string; compactionModel: string };
+      assert.equal(body.compactionEffort, level);
+      assert.equal(body.compactionModel, "gpt-demo-fast");
+      const invocation = invocations.at(-1)!;
+      assert.equal(invocation[invocation.indexOf("--model") + 1], nativeId);
+    }
+    assert.equal(invocations.length, 4);
+  } finally {
+    await daemon.stop();
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test("Native extractors read Codex, Claude, OpenClaw, and Antigravity sessions accurately", async () => {
   const tmp = await makeTempDir();
   const roots = await seedMockHarnessSessions(tmp);

@@ -365,7 +365,7 @@ export class RelayService {
           ? requestedEffort
           : modelOpt.effortLevels.includes(DEFAULT_THINKING_EFFORT)
             ? DEFAULT_THINKING_EFFORT
-            : modelOpt.effortLevels[0];
+            : modelOpt.effortLevels.includes("default") ? "default" : modelOpt.effortLevels[0];
       } else {
         effectiveEffort = undefined;
       }
