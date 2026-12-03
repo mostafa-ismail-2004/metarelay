@@ -45,9 +45,18 @@ export interface RelaySessionSummary {
   sizeBytes: number;
 }
 
+/** One native record, including unfamiliar event types. No tool schema is required. */
+export interface RelayEvent {
+  kind: string;
+  data: unknown;
+  /** Zero-based associated chat turn (or next turn for a chat record), for keeping a recent tail intact. */
+  turnStart: number;
+}
+
 export interface ExtractedRelaySession {
   session: RelaySessionSummary;
   turns: RelayTurn[];
+  events?: RelayEvent[];
 }
 
 export type HarnessSessionFormat = "jsonl" | "sqlite" | "json" | "markdown" | "custom";

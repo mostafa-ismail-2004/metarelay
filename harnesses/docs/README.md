@@ -61,3 +61,35 @@ state the effort. No Medium alias or model ID is invented for that case.
 
 Run `npm test` for real subprocess failure tests and an API integration test that
 checks daemon health, workflow history, and successful retries after failures.
+
+## Native session extraction
+
+Session adapters return an ordered `events` stream alongside the existing chat
+`turns` projection. Titles and chat counts still use turns. Raw exports and AI
+compaction use native events, retaining tool calls/results, errors, metadata,
+unknown fields and event types. Malformed JSONL lines are retained as unparsed
+records. There is no whitelist of tools or event types.
+
+JSONL adapters preserve the records in file order. Cursor preserves composer
+metadata and ordered bubble payloads. VS Code preserves the original journal
+(including tool rounds/results) or JSON snapshot; replay is only for chat/title
+extraction. OpenCode preserves message rows and every associated part, with
+orphan parts retained separately. Hermes preserves every message role and all
+columns. OpenClaw uses the selected active branch and decodes plain/zstd rows;
+replaced branches are not merged into the active conversation.
+
+Compaction receives native evidence and keeps recent records with their associated
+chat turns. Snapshot/journal formats without per-turn boundaries are summarized
+whole, with recent chat text retained separately. If the recent native tail alone
+exceeds the raw size limit, the whole stream is summarized. Existing raw handoff
+limits still apply; oversized raw previews use approximate token counts to avoid
+expensive tokenization of tool payloads. Large tool-only sessions cannot bypass
+compaction. Native CLI input/context limits still apply and failures use the shared
+error path; this change does not add multi-pass AI compaction. Cache keys
+include an extraction version and history digest so earlier chat-only summaries
+are not reused. Legacy adapters without events still render their chat turns.
+
+Extraction does not fetch referenced artifacts, child sessions, or external files.
+Inline payloads and references remain in their native records. Neither missing
+source details nor tool outcomes are inferred. OpenCode/Hermes format coverage is
+fixture-tested; those CLIs are not installed on the development machine.
