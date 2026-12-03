@@ -9,13 +9,7 @@ import type {
   RelayHarness,
   RelaySessionSummary,
   RelayTurn,
-  RelayEvent,
 } from "./types.js";
-
-function nativeEvent(data: unknown, turnStart: number, kind?: string): RelayEvent {
-  const obj = data && typeof data === "object" ? data as Record<string, unknown> : {};
-  return { kind: kind ?? String(obj.type ?? obj.role ?? "record"), data, turnStart };
-}
 
 export function sanitizeText(raw: string): string {
   return raw
@@ -74,10 +68,7 @@ export function deriveTitle(turns: RelayTurn[], fallback: string): string {
 export async function parseJsonlLines(
   filePath: string,
 ): Promise<Array<Record<string, unknown>>> {
-  return parseNativeJsonl(await fsp.readFile(filePath, "utf8"));
-}
-
-function parseNativeJsonl(raw: string): Array<Record<string, unknown>> {
+  const raw = await fsp.readFile(filePath, "utf8");
   const rows: Array<Record<string, unknown>> = [];
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -86,12 +77,9 @@ function parseNativeJsonl(raw: string): Array<Record<string, unknown>> {
       const parsed = JSON.parse(trimmed) as unknown;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         rows.push(parsed as Record<string, unknown>);
-      } else {
-        rows.push({ type: "native-value", value: parsed });
       }
     } catch {
-      // Preserve partial/corrupt records as evidence without treating them as chat.
-      rows.push({ type: "unparsed-record", raw: line });
+      // Tolerantly skip partially written or malformed lines
     }
   }
   return rows;
@@ -185,15 +173,6 @@ function createJsonlSessionAdapter(options: {
         sizeBytes: candidate.sizeBytes,
       },
       turns: parsed.turns,
-      events: (() => {
-        let turnStart = 0;
-        return rows.map((row) => {
-          const count = options.parseRows(candidate, [row]).turns.length;
-          const event = nativeEvent(row, count ? turnStart : Math.max(0, turnStart - 1));
-          turnStart += count;
-          return event;
-        });
-      })(),
     };
   };
 
@@ -399,7 +378,7 @@ function decodeOpenClawEventPayload(row: {
   event_json?: unknown;
   event_zstd?: unknown;
   created_at?: unknown;
-}, events?: RelayEvent[], turnStart = 0): RelayTurn | null {
+}): RelayTurn | null {
   let rawJson: string | null = null;
   if (typeof row.event_json === "string" && row.event_json) {
     rawJson = row.event_json;
@@ -407,27 +386,18 @@ function decodeOpenClawEventPayload(row: {
     try {
       rawJson = zlib.zstdDecompressSync(row.event_zstd).toString("utf8");
     } catch {
-      events?.push(nativeEvent(row, turnStart, "unreadable-record"));
       return null;
     }
   }
-  if (!rawJson) {
-    events?.push(nativeEvent(row, turnStart, "unreadable-record"));
-    return null;
-  }
+  if (!rawJson) return null;
   try {
     const parsed = JSON.parse(rawJson) as unknown;
-    const turn = parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parseOpenClawEventObject(parsed as Record<string, unknown>, typeof row.created_at === "number" ? row.created_at : undefined)
-      : null;
-    events?.push(nativeEvent(parsed, turn ? turnStart : Math.max(0, turnStart - 1)));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     return parseOpenClawEventObject(
       parsed as Record<string, unknown>,
       typeof row.created_at === "number" ? row.created_at : undefined,
     );
   } catch {
-    events?.push(nativeEvent(rawJson, turnStart, "unreadable-record"));
     return null;
   }
 }
@@ -653,11 +623,10 @@ function extractOpenClawSessionFromDb(
     }
 
     const turns: RelayTurn[] = [];
-    const events: RelayEvent[] = [];
     let sizeBytes = 0;
     for (const er of eventRows) {
       sizeBytes += Number(er.utf8_bytes) || 0;
-      const turn = decodeOpenClawEventPayload(er, events, turns.length);
+      const turn = decodeOpenClawEventPayload(er);
       if (turn) turns.push(turn);
     }
 
@@ -679,7 +648,6 @@ function extractOpenClawSessionFromDb(
         sizeBytes,
       },
       turns,
-      events,
     };
   } finally {
     db.close();
@@ -865,7 +833,7 @@ function loadCursorSessionsFromDb(dbPath: string): ExtractedRelaySession[] {
       try {
         parsed = JSON.parse(row.value) as CursorBubbleRow;
       } catch {
-        parsed = { type: -1, raw: row.value } as CursorBubbleRow;
+        continue;
       }
       let map = bubblesByComposer.get(composerId);
       if (!map) {
@@ -883,7 +851,7 @@ function loadCursorSessionsFromDb(dbPath: string): ExtractedRelaySession[] {
       try {
         composerMap.set(composerId, JSON.parse(row.value) as CursorComposerData);
       } catch {
-        composerMap.set(composerId, { raw: row.value } as CursorComposerData);
+        // skip corrupt row
       }
     }
 
@@ -891,7 +859,9 @@ function loadCursorSessionsFromDb(dbPath: string): ExtractedRelaySession[] {
     const extracted: ExtractedRelaySession[] = [];
 
     for (const composerId of allIds) {
-      const bubbleMap = bubblesByComposer.get(composerId) ?? new Map<string, { rawKey: string; obj: CursorBubbleRow }>();
+      const bubbleMap = bubblesByComposer.get(composerId);
+      if (!bubbleMap || bubbleMap.size === 0) continue;
+
       const meta = composerMap.get(composerId);
       const orderedEntries: Array<{ rawKey: string; obj: CursorBubbleRow }> = [];
       const seenKeys = new Set<string>();
@@ -920,12 +890,10 @@ function loadCursorSessionsFromDb(dbPath: string): ExtractedRelaySession[] {
       orderedEntries.push(...remaining);
 
       const turns: RelayTurn[] = [];
-      const events: RelayEvent[] = meta ? [nativeEvent(meta, 0, "composer")] : [];
       let sizeBytes = 0;
       let latestBubbleMs = 0;
 
-      for (const { obj, rawKey } of orderedEntries) {
-        events.push(nativeEvent({ key: rawKey, ...obj }, (obj.type === 1 || obj.type === 2) && obj.text ? turns.length : Math.max(0, turns.length - 1), "bubble"));
+      for (const { obj } of orderedEntries) {
         const role: "user" | "assistant" | null =
           obj.type === 1 ? "user" : obj.type === 2 ? "assistant" : null;
         if (!role) continue;
@@ -946,7 +914,7 @@ function loadCursorSessionsFromDb(dbPath: string): ExtractedRelaySession[] {
         });
       }
 
-      if (events.length === 0) continue;
+      if (turns.length === 0) continue;
 
       const mtimeMs = Math.max(
         toTimestampMs(meta?.lastUpdatedAt),
@@ -968,7 +936,6 @@ function loadCursorSessionsFromDb(dbPath: string): ExtractedRelaySession[] {
           sizeBytes,
         },
         turns,
-        events,
       });
     }
 
@@ -1184,9 +1151,6 @@ async function parseVSCodeSessionFile(candidate: CandidateFile): Promise<Extract
       sizeBytes: candidate.sizeBytes,
     },
     turns,
-    events: isJsonl
-      ? parseNativeJsonl(raw).map((row) => nativeEvent(row, 0, "session-journal"))
-      : [nativeEvent(state, 0, "session-state")],
   };
 }
 
@@ -1380,32 +1344,28 @@ function extractOpenCodeSession(
       : msgCols.has("created_at")
         ? "created_at"
         : "NULL";
+    const selectFields = ["id", `${msgTimeSelect} AS ts`];
+    if (msgCols.has("data")) selectFields.push("data");
+    if (msgCols.has("role")) selectFields.push("role");
+    if (msgCols.has("content")) selectFields.push("content");
+
     const msgRows = db
       .prepare(
-        `SELECT *, ${msgTimeSelect} AS ts FROM message WHERE session_id = ? ORDER BY ${msgOrderCol} ASC`,
+        `SELECT ${selectFields.join(", ")} FROM message WHERE session_id = ? ORDER BY ${msgOrderCol} ASC`,
       )
       .all(sessRow.id) as Array<Record<string, unknown>>;
 
     const partsByMsg = new Map<string, string[]>();
-    const nativeParts = new Map<string, unknown[]>();
-    const orphanParts: unknown[] = [];
-    const messageIds = new Set(msgRows.map((row) => row.id));
     if (hasPart) {
       const partCols = sqliteTableColumns(db, "part");
       const partOrder = partCols.has("time_created") ? "time_created" : "rowid";
       const partRows = db
-        .prepare(`SELECT * FROM part WHERE session_id = ? ORDER BY ${partOrder} ASC`)
+        .prepare(`SELECT message_id, data FROM part WHERE session_id = ? ORDER BY ${partOrder} ASC`)
         .all(sessRow.id) as Array<{ message_id?: unknown; data?: unknown }>;
       for (const pr of partRows) {
-        if (typeof pr.message_id !== "string" || !messageIds.has(pr.message_id)) {
-          orphanParts.push(pr);
-          continue;
-        }
-        const records = nativeParts.get(pr.message_id) ?? [];
-        records.push(pr);
-        nativeParts.set(pr.message_id, records);
+        if (typeof pr.message_id !== "string" || typeof pr.data !== "string") continue;
         try {
-          const parsed = JSON.parse(String(pr.data)) as { type?: unknown; text?: unknown };
+          const parsed = JSON.parse(pr.data) as { type?: unknown; text?: unknown };
           if ((parsed.type === undefined || parsed.type === "text") && typeof parsed.text === "string") {
             const list = partsByMsg.get(pr.message_id) ?? [];
             list.push(parsed.text);
@@ -1418,11 +1378,8 @@ function extractOpenCodeSession(
     }
 
     const turns: RelayTurn[] = [];
-    const events: RelayEvent[] = [];
     let sizeBytes = 0;
     for (const mr of msgRows) {
-      const event = nativeEvent({ ...mr, parts: nativeParts.get(String(mr.id)) ?? [] }, turns.length, "message");
-      events.push(event);
       let dataObj: Record<string, unknown> = {};
       if (typeof mr.data === "string") {
         try {
@@ -1432,7 +1389,7 @@ function extractOpenCodeSession(
         }
       }
       const roleRaw = (mr.role ?? dataObj.role) as string | undefined;
-      if (roleRaw !== "user" && roleRaw !== "assistant") { event.turnStart = Math.max(0, turns.length - 1); continue; }
+      if (roleRaw !== "user" && roleRaw !== "assistant") continue;
 
       const msgId = typeof mr.id === "string" ? mr.id : "";
       const joinedParts = msgId ? (partsByMsg.get(msgId) ?? []).join("\n") : "";
@@ -1440,7 +1397,7 @@ function extractOpenCodeSession(
         joinedParts ||
           extractContentText(mr.content ?? dataObj.content ?? dataObj.text ?? ""),
       );
-      if (!text) { event.turnStart = Math.max(0, turns.length - 1); continue; }
+      if (!text) continue;
 
       sizeBytes += Buffer.byteLength(text, "utf8");
       const tsMs = toTimestampMs(mr.ts);
@@ -1451,7 +1408,6 @@ function extractOpenCodeSession(
       });
     }
 
-    events.push(...orphanParts.map((part) => nativeEvent(part, Math.max(0, turns.length - 1), "orphan-part")));
     const mtimeMs = toTimestampMs(sessRow.updated_val);
     const title =
       typeof sessRow.title === "string" && sessRow.title.trim()
@@ -1473,7 +1429,6 @@ function extractOpenCodeSession(
         sizeBytes,
       },
       turns,
-      events,
     };
   } finally {
     db.close();
@@ -1615,16 +1570,13 @@ function extractHermesSessionFromDb(
         ? "created_at"
         : "NULL";
     const msgRows = db
-      .prepare(`SELECT *, ${tsCol} AS ts FROM messages WHERE session_id = ? ORDER BY rowid ASC`)
+      .prepare(`SELECT role, content, ${tsCol} AS ts FROM messages WHERE session_id = ? ORDER BY rowid ASC`)
       .all(sessRow.id) as Array<{ role?: unknown; content?: unknown; ts?: unknown }>;
 
     const turns: RelayTurn[] = [];
-    const events: RelayEvent[] = [];
     let sizeBytes = 0;
     for (const mr of msgRows) {
-      const event = nativeEvent(mr, turns.length);
-      events.push(event);
-      if (mr.role !== "user" && mr.role !== "assistant") { event.turnStart = Math.max(0, turns.length - 1); continue; }
+      if (mr.role !== "user" && mr.role !== "assistant") continue;
       let parsedContent: unknown = mr.content;
       if (typeof parsedContent === "string" && (parsedContent.startsWith("[") || parsedContent.startsWith("{"))) {
         try {
@@ -1634,7 +1586,7 @@ function extractHermesSessionFromDb(
         }
       }
       const text = extractContentText(parsedContent);
-      if (!text) { event.turnStart = Math.max(0, turns.length - 1); continue; }
+      if (!text) continue;
       sizeBytes += Buffer.byteLength(text, "utf8");
       const tsMs = toTimestampMs(mr.ts);
       turns.push({
@@ -1659,7 +1611,6 @@ function extractHermesSessionFromDb(
         sizeBytes,
       },
       turns,
-      events,
     };
   } finally {
     db.close();

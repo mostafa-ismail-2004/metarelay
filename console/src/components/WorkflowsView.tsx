@@ -502,22 +502,7 @@ export function WorkflowsView({
                 const isRunning = Boolean(runningNames[item.name]);
                 const sched = item.schedule;
 
-                const harnessOptions = useMemo(() => {
-    const opts: Array<{ id: string; label: string }> = [{ id: "auto", label: "Auto" }];
-    const seen = new Set<string>(["auto"]);
-    for (const h of hostHarnesses) {
-      if (h.supportsWorkflow && h.installed) {
-        seen.add(h.id);
-        opts.push({ id: h.id, label: h.name });
-      }
-    }
-    if (schedHarness && !seen.has(schedHarness)) {
-      opts.push({ id: schedHarness, label: schedHarness });
-    }
-    return opts;
-  }, [hostHarnesses, schedHarness]);
-
-  return (
+                return (
                   <article
                     key={item.id}
                     className={`ws-collection-item ${isSelected ? "selected" : ""}`}
