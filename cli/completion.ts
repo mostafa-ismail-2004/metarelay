@@ -1,3 +1,4 @@
+import { HARNESS_IDS, NATIVE_COMPACTION_HARNESSES } from "../harnesses/types.js";
 import { KNOWN_MCP_PRESETS } from "../mcp/presets.js";
 import type { SupportedShell } from "./platform.js";
 
@@ -164,7 +165,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   "workflows:logs": ["--run", "--limit", "--json", "--help"],
   "relay:list": ["--harness", "--limit", "--json", "--help"],
   "relay:extract": ["--raw", "--compact", "--compaction-harness", "--model", "--effort", "--keep-turns", "--json", "--help"],
-  "relay:config": ["get", "set", "--mode", "--keep-turns", "--json", "--help"],
+  "relay:config": ["get", "set", "--keep-turns", "--json", "--help"],
   "relay:harnesses": ["--json", "--help"],
   completion: ["--help"],
 };
@@ -214,14 +215,11 @@ export async function completeArgs(
     if (beforeCurrent[0] === "relay") {
       const choices =
         beforeCurrent[1] === "list"
-          ? ["all", "codex", "claude", "openclaw", "antigravity", "agy"]
-          : ["codex", "claude", "agy"];
+          ? ["all", ...HARNESS_IDS, "agy"]
+          : [...NATIVE_COMPACTION_HARNESSES];
       return filterPrefix(choices, current);
     }
     return filterPrefix(["auto", "codex", "claude", "openclaw", "antigravity"], current);
-  }
-  if (prev === "--mode") {
-    return filterPrefix(["raw", "compact"], current);
   }
 
   // Position 0: top-level command

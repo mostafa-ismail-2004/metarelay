@@ -603,23 +603,26 @@ test("Relay config persists in ~/.metarelay/config.yml without clobbering existi
   const homeDir = path.join(tmp, "home");
   await fs.mkdir(homeDir, { recursive: true });
   const userConfigFile = path.join(homeDir, "config.yml");
-  await fs.writeFile(userConfigFile, "server:\n  port: 4999\n", "utf8");
+  // Older user files may still carry the retired `mode` / `maxRawChars` keys.
+  await fs.writeFile(
+    userConfigFile,
+    "server:\n  port: 4999\nrelay:\n  mode: compact\n  maxRawChars: 48000\n",
+    "utf8",
+  );
 
-  await updateUserRelayConfig(userConfigFile, {
-    mode: "compact",
-    keepRecentTurns: 6,
-  });
+  await updateUserRelayConfig(userConfigFile, { keepRecentTurns: 6 });
 
   const reloaded = resolveConfig({ homeDir });
   assert.equal(reloaded.port, 4999);
-  assert.equal(reloaded.relay.mode, "compact");
-  assert.equal(reloaded.relay.keepRecentTurns, 6);
+  assert.deepEqual(reloaded.relay, { keepRecentTurns: 6 });
+  const savedYaml = await fs.readFile(userConfigFile, "utf8");
+  assert.doesNotMatch(savedYaml, /mode|maxRawChars/);
 
   // CLI relay config set/get round-trip
   let out = "";
   let err = "";
   const code = await runCli(
-    ["relay", "config", "set", "--mode", "raw", "--keep-turns", "3", "--json"],
+    ["relay", "config", "set", "--keep-turns", "3", "--json"],
     {
       stdout: (s) => {
         out += s;
@@ -631,13 +634,12 @@ test("Relay config persists in ~/.metarelay/config.yml without clobbering existi
     },
   );
   assert.equal(code, 0, err);
-  const parsed = JSON.parse(out) as { relay: { mode: string; keepRecentTurns: number } };
-  assert.equal(parsed.relay.mode, "raw");
-  assert.equal(parsed.relay.keepRecentTurns, 3);
-  assert.equal(resolveConfig({ homeDir }).relay.mode, "raw");
+  const parsed = JSON.parse(out) as { relay: Record<string, unknown> };
+  assert.deepEqual(parsed.relay, { keepRecentTurns: 3 });
+  assert.equal(resolveConfig({ homeDir }).relay.keepRecentTurns, 3);
 });
 
-test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and extract", async () => {
+test("End-to-end /mcp & REST relay lifecycle: list sessions, persist kept turns, and extract", async () => {
   const tmp = await makeTempDir();
   const homeDir = path.join(tmp, "home");
   const roots = await seedMockHarnessSessions(tmp);
@@ -667,18 +669,23 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
     assert.ok(listRes.tools.some((t) => t.name === "relay_list_sessions"));
     assert.ok(!listRes.tools.some((t) => t.name === "relay_config"));
 
-    // Update persisted default mode via REST API
+    // Persist the kept-turns setting via REST API
     const putCfg = await fetch(`${baseUrl}/api/relay/config`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        mode: "compact",
-        keepRecentTurns: 2,
-      }),
+      body: JSON.stringify({ keepRecentTurns: 2 }),
     });
     assert.equal(putCfg.status, 200);
 
-    // Compact mode requires an explicit compactionHarness selection
+    // With no mode given, extraction defaults to raw
+    const rawDefault = await client.callTool({
+      name: "relay_extract",
+      arguments: { harness: "codex" },
+    });
+    const rawPayload = JSON.parse((rawDefault.content[0] as { text: string }).text) as { mode: string };
+    assert.equal(rawPayload.mode, "raw");
+
+    // An explicit compactionHarness without a mode implies compact
     const extractRes = await client.callTool({
       name: "relay_extract",
       arguments: { harness: "codex", compactionHarness: "claude" },
@@ -692,8 +699,8 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist mode, and e
     // Verify REST API reflects persisted config
     const restCfg = await fetch(`${baseUrl}/api/relay/config`);
     assert.equal(restCfg.status, 200);
-    const restJson = (await restCfg.json()) as { relay: { mode: string } };
-    assert.equal(restJson.relay.mode, "compact");
+    const restJson = (await restCfg.json()) as { relay: Record<string, unknown> };
+    assert.deepEqual(restJson.relay, { keepRecentTurns: 2 });
 
     // Verify GET /api/harnesses
     const harnessesRes = await fetch(`${baseUrl}/api/harnesses`);

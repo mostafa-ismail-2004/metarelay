@@ -1,3 +1,5 @@
+import { HARNESS_IDS, NATIVE_COMPACTION_HARNESSES } from "../harnesses/types.js";
+
 interface HelpEntry {
   usage: string;
   summary: string;
@@ -325,36 +327,36 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "Subcommands:",
       "  list                      List recent native sessions across local harnesses",
       "  extract <harness> [id]    Extract verbatim or AI-compacted context from a session",
-      "  config [get|set]          View or save persisted relay preferences in ~/.metarelay/config.yml",
-      "  harnesses                 Probe native-provider CLIs (codex, claude, agy) for auth status",
+      "  config [get|set]          View or save the AI compaction kept-turns setting in ~/.metarelay/config.yml",
+      `  harnesses                 Probe native-provider CLIs (${NATIVE_COMPACTION_HARNESSES.join(", ")}) for auth status`,
     ],
     examples: [
       "metarelay relay list",
       "metarelay relay harnesses",
       "metarelay relay extract codex --compact --compaction-harness claude",
-      "metarelay relay config set --mode compact",
+      "metarelay relay config set --keep-turns 6",
     ],
   },
   "relay:harnesses": {
     usage: "metarelay relay harnesses [--json]",
     summary:
-      "Probe installed native-provider harnesses (codex, claude, agy) for auth status and available models.",
+      `Probe installed native-provider harnesses (${NATIVE_COMPACTION_HARNESSES.join(", ")}) for auth status and available models.`,
   },
   "relay:list": {
-    usage: "metarelay relay list [--harness <all|codex|claude|openclaw|antigravity|agy>] [--limit <n>] [--json]",
+    usage: `metarelay relay list [--harness <all|${HARNESS_IDS.join("|")}|agy>] [--limit <n>] [--json]`,
     summary: "List native sessions stored locally by your installed harnesses (newest first).",
   },
   "relay:extract": {
     usage:
       "metarelay relay extract <harness> [sessionId] [--raw | --compact] [--compaction-harness <h>] [--model <id>] [--effort <none|minimal|low|default|medium|high|xhigh|max>] [--keep-turns <n>] [--json]",
     summary:
-      "Extract conversation context from a native session using saved mode preference unless overridden (effort defaults to medium).",
+      "Extract conversation context from a native session. Defaults to --raw; --compaction-harness implies --compact (effort defaults to medium).",
   },
   "relay:config": {
     usage:
-      "metarelay relay config [get | set --mode <raw|compact> --keep-turns <n>] [--json]",
+      "metarelay relay config [get | set --keep-turns <n>] [--json]",
     summary:
-      "Read or persist your default Session Relay preferences (raw vs compact, kept recent turns).",
+      "Read or persist how many recent turns AI compaction keeps verbatim.",
   },
 };
 

@@ -1,7 +1,6 @@
 import { parseArgs } from "node:util";
 import {
   RELAY_COMPACTION_HARNESSES,
-  RELAY_MODES,
   type MetaRelayConfig,
   type RelayCompactionHarness,
   type RelayMode,
@@ -11,7 +10,7 @@ import {
   RelayService,
   THINKING_EFFORT_ORDER,
 } from "../../relay/compactor.js";
-import { normalizeRelayHarness } from "../../relay/extractors.js";
+import { RELAY_HARNESSES, normalizeRelayHarness } from "../../relay/extractors.js";
 import type { CliIo } from "../client.js";
 
 export async function runRelayCommand(
@@ -99,7 +98,7 @@ export async function runRelayCommand(
     const rawHarness = parsed.positionals[0];
     if (!rawHarness) {
       io.stderr(
-        "Usage: metarelay relay extract <codex|claude|openclaw|antigravity> [sessionId] [--raw | --compact] [--json]\n",
+        `Usage: metarelay relay extract <${RELAY_HARNESSES.join("|")}> [sessionId] [--raw | --compact] [--json]\n`,
       );
       return 1;
     }
@@ -175,7 +174,7 @@ export async function runRelayCommand(
         const tokenLabel = `${err.tokenCountExact ? "" : "~"}${err.tokenCount.toLocaleString()} tokens`;
         const readyIds =
           err.readyHarnesses.map((h) => h.id).join(", ") || "none";
-        const exampleId = err.readyHarnesses[0]?.id ?? "<codex|claude|agy>";
+        const exampleId = err.readyHarnesses[0]?.id ?? `<${RELAY_COMPACTION_HARNESSES.join("|")}>`;
         io.stderr(
           `Session is ${err.charCount.toLocaleString()} chars (${tokenLabel}), exceeding the ${err.maxRawChars.toLocaleString()}-char raw handoff limit.\n` +
             `Compact it first using an available harness (${readyIds}):\n` +
@@ -195,30 +194,16 @@ export async function runRelayCommand(
     const parsed = parseArgs({
       args: flags,
       options: {
-        mode: { type: "string" },
         "keep-turns": { type: "string" },
         json: { type: "boolean", default: false },
       },
       allowPositionals: false,
     });
 
-    const hasPatch =
-      parsed.values.mode !== undefined ||
-      parsed.values["keep-turns"] !== undefined;
+    const hasPatch = parsed.values["keep-turns"] !== undefined;
 
     if (action === "set" || hasPatch) {
-      if (
-        parsed.values.mode !== undefined &&
-        !(RELAY_MODES as readonly string[]).includes(parsed.values.mode)
-      ) {
-        io.stderr(
-          `Invalid --mode "${parsed.values.mode}". Expected raw or compact.\n`,
-        );
-        return 1;
-      }
-
       const updated = await service.updateConfig({
-        ...(parsed.values.mode ? { mode: parsed.values.mode as RelayMode } : {}),
         ...(parsed.values["keep-turns"] !== undefined
           ? { keepRecentTurns: Number(parsed.values["keep-turns"]) }
           : {}),
@@ -230,7 +215,7 @@ export async function runRelayCommand(
       }
       io.stdout(
         `Saved relay preferences to ${config.userConfigFile}:\n` +
-          `  mode=${updated.mode} keepRecentTurns=${updated.keepRecentTurns}\n`,
+          `  keepRecentTurns=${updated.keepRecentTurns}\n`,
       );
       return 0;
     }
@@ -242,7 +227,6 @@ export async function runRelayCommand(
     }
     io.stdout(
       `Relay preferences:\n` +
-        `  mode:            ${current.mode}\n` +
         `  keepRecentTurns: ${current.keepRecentTurns}\n`,
     );
     return 0;

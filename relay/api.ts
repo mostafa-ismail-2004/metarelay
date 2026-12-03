@@ -2,7 +2,6 @@ import type { FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import {
   RELAY_COMPACTION_HARNESSES,
-  RELAY_MODES,
   type RelayCompactionHarness,
   type RelayMode,
 } from "../mcp/config.js";
@@ -56,12 +55,6 @@ export function mountRelayApi(app: FastifyInstance, service: RelayService): void
     try {
       const b = (req.body ?? {}) as Record<string, unknown>;
       const patch: Record<string, unknown> = {};
-      if (b.mode !== undefined) {
-        if (typeof b.mode !== "string" || !(RELAY_MODES as readonly string[]).includes(b.mode)) {
-          return reply.status(400).send({ error: `Invalid mode "${String(b.mode)}". Expected raw | compact.` });
-        }
-        patch.mode = b.mode as RelayMode;
-      }
       if (b.keepRecentTurns !== undefined) {
         patch.keepRecentTurns = Number(b.keepRecentTurns);
       }

@@ -22,7 +22,7 @@ import {
   type RelayTurn,
 } from "./extractors.js";
 import { getCompactionAdapter, getHarnessAdapter } from "../harnesses/registry.js";
-import type { CompactionInvocation } from "../harnesses/types.js";
+import { NATIVE_COMPACTION_HARNESSES, type CompactionInvocation } from "../harnesses/types.js";
 import {
   DEFAULT_THINKING_EFFORT,
   HarnessHealthTracker,
@@ -259,7 +259,8 @@ export class RelayService {
     timeoutMs?: number;
     enforceRawCap?: boolean;
   }): Promise<RelayExtractResult> {
-    const mode = opts.mode ?? this.config.relay.mode;
+    // No saved mode preference: an explicit compaction harness implies compact, otherwise raw.
+    const mode: RelayMode = opts.mode ?? (opts.compactionHarness ? "compact" : "raw");
     const { session, turns } = await extractSessionTurns(
       opts.harness,
       opts.sessionId,
@@ -309,7 +310,7 @@ export class RelayService {
     const chosenHarness = opts.compactionHarness;
     if (!chosenHarness) {
       throw new Error(
-        'Compact mode requires selecting an explicit ready native harness ("codex", "claude", or "agy").',
+        `Compact mode requires selecting an explicit ready native harness (${NATIVE_COMPACTION_HARNESSES.map((h) => `"${h}"`).join(", ")}).`,
       );
     }
 

@@ -7,10 +7,11 @@ Retroactive cross-harness context extraction & optional AI compaction so you can
 - **Tolerant JSONL Extractors (`relay/extractors.ts`)**: Reads local native session logs (`~/.codex/sessions`, `~/.claude/projects`, `~/.openclaw/agents`, `~/.gemini/antigravity/brain`) without touching or mutating any harness's private state. Extracts clean `user` / `assistant` turns cleanly, stripping base64 media payloads.
 - **Two Transfer Modes (`relay/compactor.ts`)**:
   - **`raw` (Verbatim)**: Extracts all conversation turns verbatim without dropping content, computes `charCount` and `o200k_base` `tokenCount`, and guards harness handoffs at an internal `200,000`-char limit (`RAW_CONTEXT_TOO_LARGE` returns live ready compaction harnesses so the agent can choose or ask the user).
-  - **`compact` (AI-Compacted)**: Uses an explicitly chosen, healthy native-provider harness CLI (`codex | claude | agy`) + optional `compactionModel` + `compactionEffort` (`low | medium | high | xhigh | max`, defaulting to `medium`) to summarize older turns into Goal / Decisions / Touched Files / Next Steps, keeping the last `keepRecentTurns` verbatim, recalculating `charCount` and `tokenCount`, and caching results under `~/.metarelay/.state/relay-cache/`.
+  - **`compact` (AI-Compacted)**: Uses an explicitly chosen, healthy native-provider harness CLI (`codex | claude | agy | cursor | opencode`) + optional `compactionModel` + `compactionEffort` (`low | medium | high | xhigh | max`, defaulting to `medium`) to summarize older turns into Goal / Decisions / Touched Files / Next Steps, keeping the last `keepRecentTurns` verbatim, recalculating `charCount` and `tokenCount`, and caching results under `~/.metarelay/.state/relay-cache/`.
 - **Native Harness Auth Readiness (`relay/health.ts`)**:
-  - Probes installed native-provider CLIs (`codex login status`, `claude auth status`, `agy models`) dynamically for installation, authentication status, and supported models — unauthenticated harnesses are disabled/greyed out in the Console UI, while runtime errors from ready harnesses are returned as-is.
-- **Persisted Preferences (`config.yml` / `~/.metarelay/config.yml`)**: User-chosen default mode (`raw` vs `compact`) and `keepRecentTurns` persist atomically in `~/.metarelay/config.yml` without overwriting other config sections.
+  - Probes installed native-provider CLIs (e.g. `codex login status`, `claude auth status`, `agy models`, plus Cursor and OpenCode) dynamically for installation, authentication status, and supported models — unauthenticated harnesses are disabled/greyed out in the Console UI, while runtime errors from ready harnesses are returned as-is.
+- **Mode is chosen per request**: there is no saved mode preference. Extraction defaults to `raw`; passing a compaction harness without a mode implies `compact`.
+- **Persisted Setting (`config.yml` / `~/.metarelay/config.yml`)**: only `keepRecentTurns` (turns kept verbatim after the AI-compacted brief) persists, atomically, without overwriting other config sections. Retired `mode` / `maxRawChars` keys in older user files are dropped on the next save.
 
 ## Interfaces
 
@@ -20,5 +21,5 @@ Retroactive cross-harness context extraction & optional AI compaction so you can
 - **CLI (`cli/commands/relay.ts`)**:
   - `metarelay relay list [--harness all|codex|claude|openclaw|antigravity] [--limit N] [--json]`
   - `metarelay relay harnesses [--json]`
-  - `metarelay relay extract <harness> [sessionId] [--raw | --compact --compaction-harness <codex|claude|agy> [--model <m>] [--effort <none|minimal|low|default|medium|high|xhigh|max>]]`
-  - `metarelay relay config [get | set --mode raw|compact --keep-turns <n>]`
+  - `metarelay relay extract <harness> [sessionId] [--raw | --compact --compaction-harness <codex|claude|agy|cursor|opencode> [--model <m>] [--effort <none|minimal|low|default|medium|high|xhigh|max>]]`
+  - `metarelay relay config [get | set --keep-turns <n>]`

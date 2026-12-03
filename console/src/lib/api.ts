@@ -266,7 +266,6 @@ export interface HarnessHealthReport {
 }
 
 export interface RelayConfig {
-  mode: RelayMode;
   keepRecentTurns: number;
 }
 

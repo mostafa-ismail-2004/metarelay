@@ -23,9 +23,6 @@ workflows:
   defaultHarness: codex
 
 relay:
-  # Default cross-harness context relay mode: "raw" (verbatim) or "compact" (AI-compacted)
-  mode: raw
-  # Recent turns kept verbatim after the compacted brief in "compact" mode
+  # Recent turns kept verbatim after the AI-compacted brief.
+  # Raw extraction is capped at a fixed 200,000 characters (not configurable).
   keepRecentTurns: 4
-  # Safety cap in characters for "raw" mode verbatim extraction
-  maxRawChars: 48000

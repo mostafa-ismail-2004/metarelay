@@ -157,7 +157,6 @@ export function RelayView({
 }) {
   // Preferences & live harness readiness
   const [savedConfig, setSavedConfig] = useState<RelayConfig>({
-    mode: "raw",
     keepRecentTurns: 4,
   });
   const [keepTurnsInput, setKeepTurnsInput] = useState("4");
@@ -257,7 +256,6 @@ export function RelayView({
         if (!active) return;
         setSavedConfig(cfgRes.relay);
         setKeepTurnsInput(String(cfgRes.relay.keepRecentTurns));
-        setExtractMode(cfgRes.relay.mode);
         setSessions(sessRes.sessions);
         setHandoffs(handoffsRes.handoffs);
         if (sessRes.sessions[0]) {

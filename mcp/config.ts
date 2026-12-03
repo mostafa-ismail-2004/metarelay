@@ -19,7 +19,6 @@ export type RelayCompactionHarness = NativeCompactionHarnessId;
 export const MAX_RAW_RELAY_CHARS = 200_000;
 
 export interface RelayConfig {
-  mode: RelayMode;
   keepRecentTurns: number;
 }
 
@@ -53,9 +52,7 @@ const configFileSchema = z.object({
     .optional(),
   relay: z
     .object({
-      mode: z.enum(RELAY_MODES).optional(),
       keepRecentTurns: z.number().int().min(0).max(20).optional(),
-      maxRawChars: z.number().optional(),
     })
     .optional(),
 });
@@ -208,15 +205,7 @@ export function resolveConfig(overrides?: {
   const workflowsDir = path.join(initialHome, "workflows");
   const stateDir = path.join(initialHome, ".state");
 
-  const envRelayMode = process.env.METARELAY_RELAY_MODE;
-
-  const relayMode: RelayMode =
-    envRelayMode === "raw" || envRelayMode === "compact"
-      ? envRelayMode
-      : (userYaml.relay?.mode ?? baseYaml.relay?.mode ?? "raw");
-
   const relay: RelayConfig = {
-    mode: relayMode,
     keepRecentTurns:
       userYaml.relay?.keepRecentTurns ?? baseYaml.relay?.keepRecentTurns ?? 4,
   };
@@ -260,11 +249,9 @@ export async function updateUserRelayConfig(
   currentDefaults?: RelayConfig,
 ): Promise<RelayConfig> {
   const existing = readYamlConfig(userConfigFile);
-  const existingRelay = { ...(existing.relay ?? {}) };
-  delete existingRelay.maxRawChars;
+  // Parsing strips retired keys (`mode`, `maxRawChars`) from older user files.
   const nextRelayRaw = {
-    ...existingRelay,
-    ...(patch.mode !== undefined ? { mode: patch.mode } : {}),
+    ...(existing.relay ?? {}),
     ...(patch.keepRecentTurns !== undefined
       ? { keepRecentTurns: patch.keepRecentTurns }
       : {}),
@@ -280,12 +267,8 @@ export async function updateUserRelayConfig(
   await fsp.writeFile(tmp, YAML.stringify(nextDoc), "utf8");
   await fsp.rename(tmp, userConfigFile);
 
-  const fallback = currentDefaults ?? {
-    mode: "raw",
-    keepRecentTurns: 4,
-  };
+  const fallback = currentDefaults ?? { keepRecentTurns: 4 };
   return {
-    mode: nextDoc.relay?.mode ?? fallback.mode,
     keepRecentTurns: nextDoc.relay?.keepRecentTurns ?? fallback.keepRecentTurns,
   };
 }

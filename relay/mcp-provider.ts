@@ -31,7 +31,7 @@ const RELAY_TOOLS: Tool[] = [
   {
     name: "relay_extract",
     description:
-      "Extract conversation context from a native Codex, Claude Code, OpenClaw, or Antigravity session. Uses saved preference (raw vs AI compact) unless overridden by `mode`.",
+      "Extract conversation context from a native Codex, Claude Code, OpenClaw, or Antigravity session. Defaults to 'raw' (verbatim); passing `compactionHarness` without `mode` implies 'compact'.",
     inputSchema: {
       type: "object",
       properties: {
@@ -47,7 +47,7 @@ const RELAY_TOOLS: Tool[] = [
         mode: {
           type: "string",
           enum: [...RELAY_MODES],
-          description: "Override saved preference: 'raw' (verbatim) or 'compact' (AI-compacted brief + recent turns).",
+          description: "'raw' (verbatim) or 'compact' (AI-compacted brief + recent turns). Defaults to 'raw', or 'compact' when compactionHarness is given.",
         },
         compactionHarness: {
           type: "string",
@@ -98,8 +98,7 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
     listTools: () => RELAY_TOOLS,
     canHandle: (toolName) => TOOL_NAMES.has(toolName),
     getInstructions: () => {
-      const cfg = service.getConfig();
-      return `Session Relay ready (default mode: ${cfg.mode}). Use relay_pull(handoffId) to load a staged handoff, or relay_list_sessions + relay_extract(harness, sessionId?, mode?, compactionHarness?) to pull directly from Codex, Claude Code, OpenClaw, or Antigravity.`;
+      return `Session Relay ready. Use relay_pull(handoffId) to load a staged handoff, or relay_list_sessions + relay_extract(harness, sessionId?, mode?, compactionHarness?) to pull directly from Codex, Claude Code, OpenClaw, or Antigravity.`;
     },
     callTool: async (name, rawArgs) => {
       const args = rawArgs ?? {};
