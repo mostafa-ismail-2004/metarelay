@@ -16,22 +16,16 @@ import { WorkflowHistoryStore } from "../workflows/history.js";
 import { createWorkflowsMcpProvider } from "../workflows/mcp-provider.js";
 import { WorkflowRunner } from "../workflows/runner.js";
 import { WorkflowStore } from "../workflows/store.js";
+import { probeAllHarnesses } from "../harnesses/registry.js";
+import type { ProbeRunner } from "../harnesses/types.js";
 import { mountRelayApi } from "../relay/api.js";
 import { RelayService, type RelayExecutor } from "../relay/compactor.js";
 import type { RelaySessionRoots } from "../relay/extractors.js";
-import {
-  defaultProbeRunner,
-  type HarnessHealthReport,
-  type HarnessHealthStatus,
-  type NativeCompactionHarnessId,
-  type ProbeRunner,
-} from "../relay/health.js";
 import { createRelayMcpProvider } from "../relay/mcp-provider.js";
-import { mountManagementApi, type UnifiedHarnessStatus } from "./api.js";
+import { mountManagementApi } from "./api.js";
 import { resolveConfig, type MetaRelayConfig } from "./config.js";
 import {
   removeRuntimeState,
-  scanInstalledHarnesses,
   syncAllHarnesses,
   writeRuntimeState,
   type HarnessSyncResult,
@@ -146,89 +140,17 @@ export async function createMetaRelayDaemon(options?: {
     defaultHarness: config.defaultWorkflowHarness,
   });
   mountRelayApi(app, relay);
-  const buildUnifiedHarnesses = async (
-    relayReports: HarnessHealthReport[],
-  ): Promise<UnifiedHarnessStatus[]> => {
-    const probeRunner = options?.relayProbeRunner ?? defaultProbeRunner;
-    const [detectedList, openclawProbe] = await Promise.all([
-      scanInstalledHarnesses(`${config.baseUrl}/mcp`),
-      probeRunner("openclaw", ["--version"], 4_000),
-    ]);
-    const nowIso = new Date().toISOString();
-
-    return detectedList.map((detected): UnifiedHarnessStatus => {
-      const compactionId: NativeCompactionHarnessId | undefined =
-        detected.id === "codex"
-          ? "codex"
-          : detected.id === "claude"
-            ? "claude"
-            : detected.id === "antigravity"
-              ? "agy"
-              : undefined;
-
-      if (compactionId) {
-        const report = relayReports.find((r) => r.id === compactionId);
-        const status: HarnessHealthStatus = report?.status ?? "error";
-        return {
-          ...detected,
-          installed: detected.detected || status !== "not_installed",
-          label: report?.label ?? detected.name,
-          provider: report?.provider ?? "",
-          supportsCompaction: true,
-          compactionId,
-          status,
-          ready: status === "ready",
-          models: report?.models ?? [],
-          modelOptions: report?.modelOptions,
-          reason: report?.reason,
-          fixHint: report?.fixHint,
-          checkedAt: report?.checkedAt ?? nowIso,
-        };
-      }
-
-      // OpenClaw readiness check (gateway/CLI does not perform AI compaction)
-      let openclawStatus: HarnessHealthStatus;
-      let openclawReason: string;
-      let openclawFixHint: string | undefined;
-      if (openclawProbe.errorCode === "ENOENT") {
-        openclawStatus = "not_installed";
-        openclawReason = "openclaw binary not found on PATH";
-        openclawFixHint = "Install OpenClaw CLI";
-      } else if (openclawProbe.exitCode === 0) {
-        openclawStatus = "ready";
-        const ver = openclawProbe.stdout.trim().split(/\r?\n/)[0]?.trim();
-        openclawReason = ver ? `Installed (${ver})` : "Installed and available";
-      } else {
-        openclawStatus = "error";
-        openclawReason =
-          openclawProbe.stderr.trim() ||
-          openclawProbe.stdout.trim() ||
-          "OpenClaw CLI check failed";
-      }
-
-      return {
-        ...detected,
-        installed: detected.detected || openclawStatus !== "not_installed",
-        label: "OpenClaw",
-        provider: "Local Gateway",
-        supportsCompaction: false,
-        status: openclawStatus,
-        ready: openclawStatus === "ready",
-        models: [],
-        reason: openclawReason,
-        fixHint: openclawFixHint,
-        checkedAt: nowIso,
-      };
-    });
-  };
-
   mountManagementApi(app, {
     config,
     instanceId,
     registry,
     upstreams,
     proxy,
-    scanHarnesses: async () => buildUnifiedHarnesses(await relay.getHarnessHealth()),
+    scanHarnesses: () =>
+      probeAllHarnesses({
+        mcpUrl: `${config.baseUrl}/mcp`,
+        runner: options?.relayProbeRunner,
+      }),
     syncHarnessesNow: async () => {
       lastHarnessSync = await syncAllHarnesses(`${config.baseUrl}/mcp`);
       await writeRuntimeState(config.runtimeFile, {

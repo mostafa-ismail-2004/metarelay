@@ -29,20 +29,10 @@ function formatEffortLabel(level: string): string {
   return EFFORT_LABELS[level.toLowerCase()] ?? level;
 }
 
-const SOURCE_FILTERS: Array<{ id: RelayHarness | "all"; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "codex", label: "Codex" },
-  { id: "claude", label: "Claude" },
-  { id: "openclaw", label: "OpenClaw" },
-  { id: "antigravity", label: "Antigravity" },
-];
-
-const HARNESS_DISPLAY_NAMES: Record<RelayHarness, string> = {
-  codex: "Codex CLI",
-  claude: "Claude Code",
-  openclaw: "OpenClaw",
-  antigravity: "Antigravity",
-};
+function formatHarnessFallback(id: string): string {
+  if (!id) return "Unknown";
+  return id.charAt(0).toUpperCase() + id.slice(1);
+}
 
 function formatRelativeTime(timestampMsOrIso: number | string): string {
   const ms =
@@ -318,28 +308,60 @@ export function RelayView({
     }
   }
 
+  const harnessDisplayMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const h of hostHarnesses) {
+      map.set(h.id, h.label || h.name);
+    }
+    return map;
+  }, [hostHarnesses]);
+
+  const getHarnessDisplayName = useCallback(
+    (id: string) => harnessDisplayMap.get(id) ?? formatHarnessFallback(id),
+    [harnessDisplayMap],
+  );
+
   const countsBySource = useMemo(() => {
-    const counts: Record<RelayHarness | "all", number> = {
-      all: sessions.length,
-      codex: 0,
-      claude: 0,
-      openclaw: 0,
-      antigravity: 0,
-    };
+    const counts: Record<string, number> = { all: sessions.length };
     for (const s of sessions) {
       counts[s.harness] = (counts[s.harness] ?? 0) + 1;
     }
     return counts;
   }, [sessions]);
 
-  const activeSourceCount = useMemo(() => {
-    let n = 0;
-    if (countsBySource.codex > 0) n++;
-    if (countsBySource.claude > 0) n++;
-    if (countsBySource.openclaw > 0) n++;
-    if (countsBySource.antigravity > 0) n++;
-    return n;
-  }, [countsBySource]);
+  const activeSourceCount = useMemo(
+    () =>
+      Object.entries(countsBySource).filter(([key, count]) => key !== "all" && count > 0)
+        .length,
+    [countsBySource],
+  );
+
+  const sourceFilters = useMemo(() => {
+    const filters: Array<{ id: string; label: string }> = [{ id: "all", label: "All" }];
+    const seen = new Set<string>(["all"]);
+
+    for (const h of hostHarnesses) {
+      if (h.installed || (countsBySource[h.id] ?? 0) > 0) {
+        seen.add(h.id);
+        filters.push({ id: h.id, label: h.name });
+      }
+    }
+
+    for (const s of sessions) {
+      if (!seen.has(s.harness)) {
+        seen.add(s.harness);
+        filters.push({ id: s.harness, label: getHarnessDisplayName(s.harness) });
+      }
+    }
+
+    return filters;
+  }, [hostHarnesses, countsBySource, sessions, getHarnessDisplayName]);
+
+  useEffect(() => {
+    if (sourceFilter !== "all" && !sourceFilters.some((f) => f.id === sourceFilter)) {
+      setSourceFilter("all");
+    }
+  }, [sourceFilter, sourceFilters]);
 
   const filteredSessions = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -925,7 +947,7 @@ export function RelayView({
             </div>
 
             <div className="ws-filter-group" role="group" aria-label="Filter sessions by harness">
-              {SOURCE_FILTERS.map((f) => (
+              {sourceFilters.map((f) => (
                 <button
                   key={f.id}
                   type="button"
@@ -934,7 +956,7 @@ export function RelayView({
                   onClick={() => setSourceFilter(f.id)}
                 >
                   <span>{f.label}</span>
-                  <span className="relay-pill-count">{countsBySource[f.id]}</span>
+                  <span className="relay-pill-count">{countsBySource[f.id] ?? 0}</span>
                 </button>
               ))}
             </div>
@@ -973,7 +995,7 @@ export function RelayView({
                     <div className="relay-session-top">
                       <div className="ws-inline" style={{ gap: 6 }}>
                         <span className={`relay-harness-badge relay-harness--${s.harness}`}>
-                          {HARNESS_DISPLAY_NAMES[s.harness]}
+                          {getHarnessDisplayName(s.harness)}
                         </span>
                         <span className="ws-tag">{s.turnCount} turns</span>
                       </div>
@@ -1008,7 +1030,7 @@ export function RelayView({
                     <span
                       className={`relay-harness-badge relay-harness--${selectedSession.harness}`}
                     >
-                      {HARNESS_DISPLAY_NAMES[selectedSession.harness]}
+                      {getHarnessDisplayName(selectedSession.harness)}
                     </span>
                     <span className="ws-tag">{selectedSession.turnCount} turns</span>
                   </div>
@@ -1576,7 +1598,7 @@ export function RelayView({
                       <div className="ws-inline" style={{ gap: 6 }}>
                         <code className="badge ws-badge-blue">{h.id}</code>
                         <span className={`relay-harness-badge relay-harness--${h.sourceHarness}`}>
-                          {HARNESS_DISPLAY_NAMES[h.sourceHarness]}
+                          {getHarnessDisplayName(h.sourceHarness)}
                         </span>
                         <span className="badge">
                           {h.mode === "raw" ? "Raw" : "AI Compact"}

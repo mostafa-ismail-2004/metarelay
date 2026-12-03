@@ -2,6 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { normalizeHarnessId } from "../harnesses/registry.js";
 
 export const RELAY_HARNESSES = [
   "codex",
@@ -42,13 +43,12 @@ export interface ExtractedRelaySession {
 }
 
 export function normalizeRelayHarness(input: string): RelayHarness {
-  const cleaned = input.trim().toLowerCase();
-  if (cleaned === "agy" || cleaned === "antigravity") return "antigravity";
-  if (cleaned === "codex" || cleaned === "claude" || cleaned === "openclaw") {
-    return cleaned;
+  const id = normalizeHarnessId(input);
+  if ((RELAY_HARNESSES as readonly string[]).includes(id)) {
+    return id as RelayHarness;
   }
   throw new Error(
-    `Unknown harness "${input}". Expected one of: codex, claude, openclaw, antigravity (or agy).`,
+    `Unknown harness "${input}". Expected one of: ${RELAY_HARNESSES.join(", ")} (or agy).`,
   );
 }
 

@@ -1,12 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { ZodError } from "zod";
+import type { UnifiedHarnessStatus } from "../harnesses/types.js";
 import type { MetaRelayConfig } from "./config.js";
-import type { DetectedHarness, HarnessId, HarnessSyncResult } from "./harness-sync.js";
-import type {
-  HarnessHealthStatus,
-  HarnessModelOption,
-  NativeCompactionHarnessId,
-} from "../relay/health.js";
+import type { HarnessSyncResult } from "./harness-sync.js";
 import { KNOWN_MCP_PRESETS, findPresetById } from "./presets.js";
 import {
   upsertServerInputSchema,
@@ -16,24 +12,11 @@ import {
 import type { MetaRelayProxyServer } from "./proxy-server.js";
 import type { UpstreamManager, UpstreamSnapshot } from "./upstream-manager.js";
 
+export type { UnifiedHarnessStatus };
+
 export interface ServerSummaryResponse {
   config: ServerConfigView;
   runtime: UpstreamSnapshot;
-}
-
-export interface UnifiedHarnessStatus extends DetectedHarness {
-  installed: boolean;
-  label: string;
-  provider: string;
-  supportsCompaction: boolean;
-  compactionId?: NativeCompactionHarnessId;
-  status: HarnessHealthStatus;
-  ready: boolean;
-  models: string[];
-  modelOptions?: HarnessModelOption[];
-  reason?: string;
-  fixHint?: string;
-  checkedAt: string;
 }
 
 function formatError(err: unknown): { statusCode: number; error: string } {

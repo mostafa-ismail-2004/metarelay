@@ -21,6 +21,8 @@ import {
   type RelaySessionSummary,
   type RelayTurn,
 } from "./extractors.js";
+import { getCompactionAdapter } from "../harnesses/registry.js";
+import type { CompactionInvocation } from "../harnesses/types.js";
 import {
   DEFAULT_THINKING_EFFORT,
   HarnessHealthTracker,
@@ -32,13 +34,7 @@ import {
 import { RelayHandoffStore } from "./handoffs.js";
 
 export { DEFAULT_THINKING_EFFORT, THINKING_EFFORT_ORDER };
-
-export interface CompactionInvocation {
-  harness: NativeCompactionHarnessId;
-  command: string;
-  args: string[];
-  stdin?: string;
-}
+export type { CompactionInvocation };
 
 export type RelayExecutor = (
   invocation: CompactionInvocation,
@@ -142,40 +138,19 @@ export function buildCompactionInvocation(params: {
   effortModelIds?: Record<string, string>;
   prompt: string;
 }): CompactionInvocation {
-  const model = params.model?.trim();
+  const adapter = getCompactionAdapter(params.harness);
+  if (!adapter) {
+    throw new Error(`No compaction adapter registered for harness "${params.harness}".`);
+  }
+  const model = params.model?.trim() || undefined;
   const rawEffort = params.effort?.trim().toLowerCase();
   const effort = rawEffort || DEFAULT_THINKING_EFFORT;
-
-  if (params.harness === "codex") {
-    const args = ["exec"];
-    if (model) {
-      args.push("-c", `model="${model}"`);
-    }
-    args.push("-c", `model_reasoning_effort="${effort}"`, "-");
-    return { harness: "codex", command: "codex", args, stdin: params.prompt };
-  }
-
-  if (params.harness === "claude") {
-    const args = ["-p"];
-    if (model) {
-      args.push("--model", model);
-    }
-    args.push("--effort", effort);
-    return { harness: "claude", command: "claude", args, stdin: params.prompt };
-  }
-
-  let resolvedModel = model;
-  if (model && params.effortModelIds && Object.keys(params.effortModelIds).length > 0) {
-    resolvedModel =
-      params.effortModelIds[effort] ??
-      params.effortModelIds[DEFAULT_THINKING_EFFORT] ??
-      Object.values(params.effortModelIds)[0];
-  }
-  const args = ["-p"];
-  if (resolvedModel) {
-    args.push("--model", resolvedModel);
-  }
-  return { harness: "agy", command: "agy", args, stdin: params.prompt };
+  return adapter.compaction.buildInvocation({
+    model,
+    effort,
+    effortModelIds: params.effortModelIds,
+    prompt: params.prompt,
+  });
 }
 
 async function defaultRelayExecutor(

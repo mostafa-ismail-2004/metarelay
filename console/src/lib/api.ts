@@ -11,7 +11,7 @@ export interface HealthResponse {
 }
 
 export interface HostHarness {
-  id: "codex" | "claude" | "openclaw" | "antigravity";
+  id: string;
   name: string;
   label: string;
   provider: string;
@@ -237,8 +237,8 @@ export interface SyncSchedulesResult {
 }
 
 export type RelayMode = "raw" | "compact";
-export type RelayHarness = "codex" | "claude" | "openclaw" | "antigravity";
-export type NativeCompactionHarnessId = "codex" | "claude" | "agy";
+export type RelayHarness = string;
+export type NativeCompactionHarnessId = string;
 export type HarnessHealthStatus =
   | "ready"
   | "not_installed"

@@ -12,7 +12,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
     details: [
       "Commands:",
       "  start          Start the MetaRelay daemon (Console + /mcp + harness sync)",
-      "  status         Check daemon health, endpoint, servers, and harnesses",
+      "  status         Check daemon health, endpoint, and proxied servers",
       "  sync           Sync the metarelay MCP URL into detected harnesses",
       "  mcp            Manage upstream MCP servers, presets, and OAuth",
       "  memory         Manage 2-tier shared Markdown memory (short-term + long-term)",
@@ -326,7 +326,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "  list                      List recent native sessions across local harnesses",
       "  extract <harness> [id]    Extract verbatim or AI-compacted context from a session",
       "  config [get|set]          View or save persisted relay preferences in ~/metarelay/config.yml",
-      "  harnesses                 Probe native-provider CLIs (codex, claude, agy) for auth/quota readiness",
+      "  harnesses                 Probe native-provider CLIs (codex, claude, agy) for auth status",
     ],
     examples: [
       "metarelay relay list",
