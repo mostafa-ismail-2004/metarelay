@@ -283,13 +283,13 @@ export function RelayView({
   // Validation for numeric preferences (matches mcp/config.ts Zod constraints)
   const parsedKeepTurns = Number(keepTurnsInput.trim());
   const keepTurnsError =
-    !Number.isInteger(parsedKeepTurns) || parsedKeepTurns < 0 || parsedKeepTurns > 20
+    prefMode === "compact" && (!Number.isInteger(parsedKeepTurns) || parsedKeepTurns < 0 || parsedKeepTurns > 20)
       ? "Enter an integer between 0 and 20"
       : null;
 
   const prefsDirty =
     prefMode !== savedConfig.mode ||
-    keepTurnsInput.trim() !== String(savedConfig.keepRecentTurns);
+    (prefMode === "compact" && keepTurnsInput.trim() !== String(savedConfig.keepRecentTurns));
 
   async function handleSavePrefs() {
     if (keepTurnsError || !prefsDirty) return;
@@ -297,7 +297,7 @@ export function RelayView({
     try {
       const res = await metaRelayApi.updateRelayConfig({
         mode: prefMode,
-        keepRecentTurns: parsedKeepTurns,
+        ...(prefMode === "compact" ? { keepRecentTurns: parsedKeepTurns } : {}),
       });
       setSavedConfig(res.relay);
       setPrefMode(res.relay.mode);
@@ -771,7 +771,7 @@ export function RelayView({
             </span>
           </div>
           <strong>{savedConfig.mode === "raw" ? "Raw" : "AI Compact"}</strong>
-          <small>Keep {savedConfig.keepRecentTurns} recent turns</small>
+          <small>{savedConfig.mode === "compact" ? `Keep ${savedConfig.keepRecentTurns} recent turns verbatim` : "All chat turns preserved"}</small>
         </div>
 
         <div className="metric">
@@ -836,8 +836,9 @@ export function RelayView({
               </div>
             </div>
 
+            {prefMode === "compact" && (
             <label className="field">
-              Keep Recent Turns
+              Keep Recent Turns Verbatim
               <input
                 type="number"
                 min={0}
@@ -847,7 +848,9 @@ export function RelayView({
                 onChange={(e) => setKeepTurnsInput(e.target.value)}
               />
               {keepTurnsError && <span className="error-text">{keepTurnsError}</span>}
+              <small className="muted">Summarize older turns and keep these recent turns unchanged.</small>
             </label>
+            )}
 
             <div className="relay-prefs-footer">
               <div className="ws-inline">
