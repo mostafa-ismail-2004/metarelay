@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./components/Icons";
 import { MemoryView } from "./components/MemoryView";
 import { RelayView } from "./components/RelayView";
@@ -124,7 +124,14 @@ export function App() {
   const [hostHarnesses, setHostHarnesses] = useState<HostHarness[]>([]);
   const [harnessesLoading, setHarnessesLoading] = useState(true);
   const [servers, setServers] = useState<ServerSummary[]>([]);
-  const [presets, setPresets] = useState<McpPreset[]>([]);
+  // Known-server catalog (searched server-side)
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [catalog, setCatalog] = useState<McpPreset[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [presetIcons, setPresetIcons] = useState<Record<string, string>>({});
+  const [connectingPresetId, setConnectingPresetId] = useState<string | null>(null);
+  const catalogRequest = useRef<AbortController | null>(null);
   const [daemonError, setDaemonError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState<string | null>(null);
@@ -136,14 +143,9 @@ export function App() {
   // Add/Edit modal
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editorTab, setEditorTab] = useState<"quick" | "custom">("quick");
   const [draft, setDraft] = useState<FormDraft>(EMPTY_DRAFT);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  // Quick Connect filters
-  const [presetQuery, setPresetQuery] = useState("");
-  const [presetCategory, setPresetCategory] = useState("");
 
   // Delete confirm modal
   const [deleteTarget, setDeleteTarget] = useState<ServerSummary | null>(null);
@@ -177,26 +179,36 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Daemon health + MCP servers only. Harness detection runs live CLI probes
+  // (model discovery can take ~20 s), so it is loaded separately and never
+  // blocks the server list or MCP actions.
   const refreshAll = useCallback(async () => {
     try {
-      const [h, s, p, harnessesRes] = await Promise.all([
-        metaRelayApi.getHealth(),
-        metaRelayApi.getServers(),
-        metaRelayApi.getPresets(),
-        metaRelayApi.getHarnesses().catch(() => null),
-      ]);
+      const [h, s] = await Promise.all([metaRelayApi.getHealth(), metaRelayApi.getServers()]);
       setHealth(h);
       setServers(s.servers);
-      setPresets(p.presets);
-      if (harnessesRes) {
-        setHostHarnesses(harnessesRes.harnesses);
-      }
-      setHarnessesLoading(false);
       setDaemonError(null);
     } catch (err) {
-      setHarnessesLoading(false);
       setDaemonError(err instanceof Error ? err.message : String(err));
     }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    metaRelayApi
+      .getHarnesses()
+      .then((res) => {
+        if (active) setHostHarnesses(res.harnesses);
+      })
+      .catch(() => {
+        // The sidebar simply shows no harnesses; the daemon error banner covers outages.
+      })
+      .finally(() => {
+        if (active) setHarnessesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -244,19 +256,41 @@ export function App() {
     [servers, inspectServerId],
   );
 
-  const presetCategories = useMemo(
-    () => [...new Set(presets.map((p) => p.category))].sort(),
-    [presets],
-  );
+  // Ask the backend for the closest matches once the user pauses typing (300 ms).
+  // A newer search aborts the one still in flight so stale results never win.
+  useEffect(() => {
+    const query = catalogQuery.trim();
+    const timer = setTimeout(() => {
+      catalogRequest.current?.abort();
+      const controller = new AbortController();
+      catalogRequest.current = controller;
+      setCatalogLoading(true);
+      metaRelayApi
+        .getPresets(query, controller.signal)
+        .then((res) => {
+          setCatalog(res.presets);
+          setCatalogError(null);
+          if (!query) {
+            setPresetIcons(Object.fromEntries(res.presets.map((p) => [p.id, p.icon])));
+          }
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setCatalogError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (catalogRequest.current === controller) setCatalogLoading(false);
+        });
+    }, query ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [catalogQuery]);
 
-  const filteredPresets = useMemo(() => {
-    const q = presetQuery.trim().toLowerCase();
-    return presets.filter(
-      (p) =>
-        (!presetCategory || p.category === presetCategory) &&
-        `${p.name} ${p.category} ${p.description}`.toLowerCase().includes(q),
-    );
-  }, [presets, presetCategory, presetQuery]);
+  useEffect(() => () => catalogRequest.current?.abort(), []);
+
+  const serversById = useMemo(
+    () => new Map(servers.map((s) => [s.config.id, s] as const)),
+    [servers],
+  );
 
   const endpointDisplay = health?.mcpEndpoint ?? "http://127.0.0.1:3847/mcp";
 
@@ -269,20 +303,16 @@ export function App() {
     }
   }
 
-  function openAddModal() {
+  function openCustomModal() {
     setEditingId(null);
     setDraft(EMPTY_DRAFT);
-    setEditorTab("quick");
     setFormError(null);
-    setPresetQuery("");
-    setPresetCategory("");
     setEditorOpen(true);
   }
 
   function openEditModal(summary: ServerSummary) {
     setEditingId(summary.config.id);
     setDraft(draftFromServer(summary));
-    setEditorTab("custom");
     setFormError(null);
     setEditorOpen(true);
   }
@@ -298,9 +328,9 @@ export function App() {
   }
 
   async function handleQuickConnect(preset: McpPreset) {
-    setSaving(true);
+    setConnectingPresetId(preset.id);
     try {
-      if (!preset.installed) {
+      if (!serversById.has(preset.id)) {
         await metaRelayApi.quickConnectPreset(preset.id);
       }
       await refreshAll();
@@ -309,11 +339,62 @@ export function App() {
       } else {
         showToast(`${preset.name} added`);
       }
-      setEditorOpen(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
-      setSaving(false);
+      setConnectingPresetId(null);
+    }
+  }
+
+  function renderPresetAction(preset: McpPreset) {
+    const server = serversById.get(preset.id);
+    const busy = connectingPresetId === preset.id;
+    if (busy) {
+      return <span className="catalog-state">Connecting…</span>;
+    }
+    if (!server) {
+      return (
+        <button
+          type="button"
+          className="button catalog-connect"
+          aria-label={`Connect ${preset.name}`}
+          onClick={() => void handleQuickConnect(preset)}
+        >
+          <Icon name="plus" />
+          Connect
+        </button>
+      );
+    }
+    switch (server.runtime.status) {
+      case "connected":
+        return <span className="catalog-state connected">Connected</span>;
+      case "needs_auth":
+        return (
+          <button
+            type="button"
+            className="button catalog-connect"
+            onClick={() => void handleStartOAuth(preset.id)}
+          >
+            <Icon name="key" />
+            Sign in
+          </button>
+        );
+      case "error":
+        return (
+          <button
+            type="button"
+            className="button catalog-connect danger"
+            title={server.runtime.error ?? undefined}
+            onClick={() => void handleReconnect(server)}
+          >
+            <Icon name="reconnect" />
+            Retry
+          </button>
+        );
+      case "disabled":
+        return <span className="catalog-state">Disabled</span>;
+      default:
+        return <span className="catalog-state">Connecting…</span>;
     }
   }
 
@@ -583,12 +664,8 @@ export function App() {
               <div className="page-heading">
                 <div>
                   <h1>MCP Proxy</h1>
-                  <p>Manage the MCP servers and tools shared across all your connected harnesses.</p>
+                  <p>Connect an app once and every harness can use its tools.</p>
                 </div>
-                <button type="button" className="button primary" onClick={openAddModal}>
-                  <Icon name="plus" />
-                  Add MCP Server
-                </button>
               </div>
 
               {daemonError && (
@@ -597,6 +674,60 @@ export function App() {
                   running.
                 </div>
               )}
+
+              <section className="catalog" aria-labelledby="catalog-title">
+                <h2 id="catalog-title" className="visually-hidden">Known MCP servers</h2>
+                <div className="catalog-toolbar">
+                  <label className="search catalog-search">
+                    <Icon name="search" />
+                    <input
+                      type="search"
+                      aria-label="Search apps"
+                      placeholder="Search apps"
+                      value={catalogQuery}
+                      onChange={(e) => setCatalogQuery(e.target.value)}
+                    />
+                    {catalogLoading && <span className="catalog-spinner" aria-hidden="true" />}
+                  </label>
+                </div>
+
+                {catalogError ? (
+                  <div className="error-summary" role="alert">
+                    Couldn't load known servers ({catalogError}).
+                  </div>
+                ) : catalog.length === 0 && !catalogLoading ? (
+                  <p className="empty">
+                    No apps match “{catalogQuery.trim()}”. You can still add it as a custom server below.
+                  </p>
+                ) : (
+                  <div className="catalog-grid" aria-busy={catalogLoading}>
+                    {catalog.map((preset, idx) => (
+                      <article
+                        className="catalog-card"
+                        key={preset.id}
+                        style={{ animationDelay: `${Math.min(idx, 9) * 25}ms` }}
+                      >
+                        <span className="catalog-icon">
+                          <img src={preset.icon} alt="" width={22} height={22} loading="lazy" />
+                        </span>
+                        <div className="catalog-card-head">
+                          <h3>{preset.name}</h3>
+                          {renderPresetAction(preset)}
+                        </div>
+                        <p>{preset.description}</p>
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                <div className="custom-server-cta">
+                  <span>Don't see your server?</span>
+                  <button type="button" className="ghost" onClick={openCustomModal}>
+                    <Icon name="plus" />
+                    Add a custom server
+                  </button>
+                </div>
+              </section>
 
               <div className="metrics" aria-live="polite">
                 <div className="metric">
@@ -637,7 +768,7 @@ export function App() {
                 <div className="registry-head">
                   <div>
                     <h2 id="registry-title">
-                      Registered servers <span className="count">{servers.length}</span>
+                      Your servers <span className="count">{servers.length}</span>
                     </h2>
                     <p>Connections exposed through your unified local MCP endpoint.</p>
                   </div>
@@ -665,7 +796,7 @@ export function App() {
                     <p className="empty">
                       {search
                         ? "No servers match your search."
-                        : "No servers registered yet. Click Add MCP Server to connect a known OAuth server or build a custom connection."}
+                        : "No servers yet. Connect an app above or add a custom server."}
                     </p>
                   ) : (
                     filteredServers.map((s, idx) => {
@@ -696,7 +827,13 @@ export function App() {
                               setInspectServerId(s.config.id);
                             }}
                           >
-                            <span className="server-mark">{mark || "MC"}</span>
+                            {s.config.presetId && presetIcons[s.config.presetId] ? (
+                              <span className="server-mark catalog-icon">
+                                <img src={presetIcons[s.config.presetId]} alt="" width={18} height={18} />
+                              </span>
+                            ) : (
+                              <span className="server-mark">{mark || "MC"}</span>
+                            )}
                             <span>
                               <strong>{s.config.name}</strong>
                               <code>{s.config.id}</code>
@@ -876,8 +1013,8 @@ export function App() {
           <div className="modal-panel" role="dialog" aria-modal="true">
             <header className="panel-head">
               <div>
-                <h2>{editingId ? "Edit MCP Server" : "Add MCP Server"}</h2>
-                <p>Configure a connection for the unified local MCP proxy.</p>
+                <h2>{editingId ? "Edit MCP Server" : "Add a custom server"}</h2>
+                <p>Connect any local (stdio) or remote (HTTP/SSE) MCP server.</p>
               </div>
               <button
                 type="button"
@@ -890,82 +1027,6 @@ export function App() {
             </header>
 
             <div className="panel-content stack">
-              {!editingId && (
-                <div className="tabs" role="tablist" aria-label="Connection setup">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={editorTab === "quick"}
-                    className="ghost"
-                    onClick={() => setEditorTab("quick")}
-                  >
-                    Quick Connect (Known Servers)
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={editorTab === "custom"}
-                    className="ghost"
-                    onClick={() => setEditorTab("custom")}
-                  >
-                    Custom Connection
-                  </button>
-                </div>
-              )}
-
-              {editorTab === "quick" && !editingId ? (
-                <div className="stack">
-                  <div className="filters">
-                    <label className="search">
-                      <Icon name="search" />
-                      <input
-                        aria-label="Search known servers"
-                        placeholder="Search known servers"
-                        value={presetQuery}
-                        onChange={(e) => setPresetQuery(e.target.value)}
-                      />
-                    </label>
-                    <select
-                      aria-label="Filter by category"
-                      value={presetCategory}
-                      onChange={(e) => setPresetCategory(e.target.value)}
-                    >
-                      <option value="">All categories</option>
-                      {presetCategories.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="stack">
-                    {filteredPresets.map((preset) => (
-                      <article className="directory-item" key={preset.id}>
-                        <div>
-                          <h3>{preset.name}</h3>
-                          <p className="hint" style={{ marginBottom: 6 }}>
-                            {preset.description}
-                          </p>
-                          <span className="badge">{preset.category}</span>{" "}
-                          <span className="badge">OAuth 2.1</span>
-                        </div>
-                        <button
-                          type="button"
-                          className="button primary"
-                          disabled={saving}
-                          onClick={() => void handleQuickConnect(preset)}
-                        >
-                          {preset.installed ? "Reconnect" : "Connect"}
-                        </button>
-                      </article>
-                    ))}
-                    {filteredPresets.length === 0 && (
-                      <p className="empty">No known servers match your filters.</p>
-                    )}
-                  </div>
-                </div>
-              ) : (
                 <form id="custom-mcp-form" className="stack" onSubmit={(e) => void handleSaveCustom(e)}>
                   {formError && (
                     <div className="error-summary" role="alert">
@@ -1370,23 +1431,20 @@ export function App() {
                     </div>
                   </details>
                 </form>
-              )}
             </div>
 
             <footer className="panel-footer">
               <button type="button" className="button" onClick={() => setEditorOpen(false)}>
                 Cancel
               </button>
-              {(editorTab === "custom" || editingId) && (
-                <button
-                  type="submit"
-                  form="custom-mcp-form"
-                  className="button primary"
-                  disabled={saving}
-                >
-                  {saving ? "Saving…" : editingId ? "Save changes" : "Add server"}
-                </button>
-              )}
+              <button
+                type="submit"
+                form="custom-mcp-form"
+                className="button primary"
+                disabled={saving}
+              >
+                {saving ? "Saving…" : editingId ? "Save changes" : "Add server"}
+              </button>
             </footer>
           </div>
         </div>

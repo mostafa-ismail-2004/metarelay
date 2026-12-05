@@ -13,6 +13,7 @@ import {
 import { resolveConfig } from "../config.js";
 import { syncAllHarnesses } from "../harness-sync.js";
 import { MetaRelayOAuthProvider } from "../oauth.js";
+import { KNOWN_MCP_PRESETS, searchPresets } from "../presets.js";
 import { McpRegistry } from "../registry.js";
 import { SecretStore } from "../secrets.js";
 import { createMetaRelayDaemon } from "../server.js";
@@ -96,6 +97,25 @@ async function startMockRemoteMcp(expectedAuth: {
     },
   };
 }
+
+test("searchPresets is case-insensitive, ranks closest matches first, and every preset ships an icon", async () => {
+  assert.equal(searchPresets("").length, KNOWN_MCP_PRESETS.length);
+  assert.deepEqual(searchPresets("NOTION").map((p) => p.id), ["notion"]);
+  // Name prefix outranks a description-only match.
+  assert.equal(searchPresets("s")[0]?.id, "sentry");
+  // Word prefix inside a multi-word name ("Atlassian (Jira & Confluence)").
+  assert.equal(searchPresets("jira")[0]?.id, "atlassian");
+  // Category and description matches are still returned, after name matches.
+  assert.ok(searchPresets("finance").some((p) => p.id === "stripe"));
+  assert.ok(searchPresets("pull requests").some((p) => p.id === "github"));
+  assert.deepEqual(searchPresets("zzz-no-match"), []);
+
+  const iconDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../console/public");
+  for (const preset of KNOWN_MCP_PRESETS) {
+    const svg = await fs.readFile(path.join(iconDir, preset.icon), "utf8");
+    assert.match(svg, /^<svg [^>]*fill="#[0-9A-F]{6}"/, preset.id);
+  }
+});
 
 test("tool name disambiguation round-trips cleanly", () => {
   const ns = namespaceToolName("linear", "create_issue");
@@ -318,6 +338,11 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
       await fetch(`${daemon.config.baseUrl}/api/mcp/presets`)
     ).json()) as { presets: Array<{ id: string }> };
     assert.ok(presetsRes.presets.some((p) => p.id === "linear"));
+    const searchRes = (await (
+      await fetch(`${daemon.config.baseUrl}/api/mcp/presets?q=${encodeURIComponent("  GiT ")}`)
+    ).json()) as { presets: Array<{ id: string; icon: string; installed: boolean }> };
+    assert.equal(searchRes.presets[0]?.id, "github");
+    assert.equal(searchRes.presets[0]?.icon, "/mcp-icons/github.svg");
 
     // Connect TWO independent MCP clients (simulating Codex + OpenClaw simultaneously)
     const mcpUrl = new URL(`${daemon.config.baseUrl}/mcp`);

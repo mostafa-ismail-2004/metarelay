@@ -3,7 +3,7 @@ import { ZodError } from "zod";
 import type { UnifiedHarnessStatus } from "../harnesses/types.js";
 import type { MetaRelayConfig } from "./config.js";
 import type { HarnessSyncResult } from "./harness-sync.js";
-import { KNOWN_MCP_PRESETS, findPresetById } from "./presets.js";
+import { findPresetById, searchPresets } from "./presets.js";
 import {
   upsertServerInputSchema,
   type McpRegistry,
@@ -91,10 +91,11 @@ export function mountManagementApi(
     };
   });
 
-  app.get("/api/mcp/presets", async () => {
+  app.get<{ Querystring: { q?: string } }>("/api/mcp/presets", async (req) => {
     const configured = registry.getAll();
+    const query = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
     return {
-      presets: KNOWN_MCP_PRESETS.map((preset) => ({
+      presets: searchPresets(query).map((preset) => ({
         ...preset,
         installed: configured.has(preset.id),
       })),

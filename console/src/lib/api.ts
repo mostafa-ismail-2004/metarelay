@@ -40,6 +40,7 @@ export interface McpPreset {
   authType: "oauth" | "bearer" | "api_key";
   defaultScopes?: string[];
   docsUrl: string;
+  icon: string;
   installed: boolean;
 }
 
@@ -294,7 +295,11 @@ export const metaRelayApi = {
   getHealth: () => jsonFetch<HealthResponse>("/api/health"),
   getHarnesses: () =>
     jsonFetch<{ mcpEndpoint: string; harnesses: HostHarness[] }>("/api/harnesses"),
-  getPresets: () => jsonFetch<{ presets: McpPreset[] }>("/api/mcp/presets"),
+  getPresets: (query = "", signal?: AbortSignal) =>
+    jsonFetch<{ presets: McpPreset[] }>(
+      `/api/mcp/presets${query ? `?q=${encodeURIComponent(query)}` : ""}`,
+      { signal },
+    ),
   getServers: () => jsonFetch<{ servers: ServerSummary[] }>("/api/mcp/servers"),
   quickConnectPreset: (presetId: string) =>
     jsonFetch<{ server: ServerSummary }>("/api/mcp/servers", {

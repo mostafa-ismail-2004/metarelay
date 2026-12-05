@@ -403,6 +403,67 @@ nav button[aria-current="page"]::before {
 .registry-head p { font-size: 14px; }
 .count { background: var(--surface-subtle); color: var(--muted); }
 
+/* Known-server catalog */
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.catalog { margin-top: 24px; display: grid; gap: 16px; }
+.catalog-toolbar { display: flex; gap: 12px; }
+.catalog-search { flex: 1; padding: 0 14px; border-radius: 10px; background: var(--surface); }
+.catalog-search input { padding: 11px 0; font-size: 14.5px; }
+.catalog-search input::-webkit-search-cancel-button { cursor: pointer; }
+.catalog-spinner {
+  flex: none; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--line-strong); border-top-color: var(--accent);
+  animation: relaySpin 700ms linear infinite;
+}
+.catalog-grid {
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  transition: opacity 160ms var(--ease-out);
+}
+.catalog-grid[aria-busy="true"] { opacity: 0.72; }
+.catalog-card {
+  display: grid; align-content: start; gap: 10px; min-height: 158px;
+  padding: 18px 18px 20px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); box-shadow: var(--shadow);
+  animation: staggerIn 360ms var(--ease-out) both;
+  transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+.catalog-card:hover { border-color: var(--accent-border); box-shadow: var(--shadow-hover); transform: translateY(-2px); }
+.catalog-card p { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.catalog-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.catalog-card-head h3 {
+  font-size: 15.5px; font-weight: 650; line-height: 1.3; min-width: 0;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+/* Brand icons sit on a light tile so dark brand colours stay visible in both themes. */
+.catalog-icon {
+  display: inline-grid; place-items: center; flex: none;
+  width: 38px; height: 38px; border-radius: 9px;
+  background: #ffffff; border: 1px solid var(--line);
+}
+.catalog-icon img { display: block; }
+.server-mark.catalog-icon { width: 32px; height: 32px; padding: 0; }
+.catalog-connect { flex: none; padding: 5px 10px; font-size: 12.5px; }
+.catalog-connect .od-icon { --od-icon-size: 13px; }
+.catalog-state {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 600; color: var(--muted);
+}
+.catalog-state.connected { color: #16a34a; }
+:root[data-theme="dark"] .catalog-state.connected { color: #4ade80; }
+.catalog-state.connected::before {
+  content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent);
+}
+.custom-server-cta {
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  font-size: 13px; color: var(--muted);
+}
+.custom-server-cta .ghost { padding: 6px 10px; color: var(--accent); }
+
 .search {
   display: flex; align-items: center; gap: 8px; border: 1px solid var(--line);
   border-radius: 8px; padding: 0 11px; background: var(--surface-subtle); color: var(--muted); min-width: 0;
@@ -521,12 +582,12 @@ nav button[aria-current="page"]::before {
 .panel-content { padding: 16px 20px; }
 .stack { display: grid; gap: 14px; }
 
-.tool, .directory-item, .preview-card, .field-block, .empty {
+.tool, .preview-card, .field-block, .empty {
   border: 1px solid var(--line); border-radius: var(--radius); padding: 14px;
   background: var(--surface);
   transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out), transform 180ms var(--ease-out);
 }
-.tool:hover, .directory-item:hover {
+.tool:hover {
   border-color: var(--accent-border);
   box-shadow: var(--shadow-hover);
   transform: translateY(-1px);
@@ -545,12 +606,10 @@ nav button[aria-current="page"]::before {
   box-shadow: var(--shadow);
 }
 
-.filters, .directory-item, .field-grid, .repeat-row {
+.filters, .field-grid, .repeat-row {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
 .filters > * { flex: 1; }
-.directory-item > div { flex: 1; min-width: 120px; }
-.directory-item h3 { margin-bottom: 4px; }
 .field-grid { align-items: start; }
 .field-grid > * { flex: 1; min-width: min(180px, 100%); }
 .field-block { display: grid; gap: 12px; background: var(--surface-subtle); }
