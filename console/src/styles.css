@@ -420,7 +420,7 @@ nav button[aria-current="page"]::before {
 }
 .catalog-grid {
   display: grid; gap: 14px;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   transition: opacity 160ms var(--ease-out);
 }
 .catalog-grid[aria-busy="true"] { opacity: 0.72; }
@@ -444,7 +444,7 @@ nav button[aria-current="page"]::before {
   width: 38px; height: 38px; border-radius: 9px;
   background: #ffffff; border: 1px solid var(--line);
 }
-.catalog-icon img { display: block; }
+.catalog-icon img { display: block; object-fit: contain; border-radius: 4px; }
 .server-mark.catalog-icon { width: 32px; height: 32px; padding: 0; }
 .catalog-connect { flex: none; padding: 5px 10px; font-size: 12.5px; }
 .catalog-connect .od-icon { --od-icon-size: 13px; }
@@ -573,6 +573,10 @@ nav button[aria-current="page"]::before {
   animation: drawerSlide 300ms var(--ease-out) both;
 }
 .modal-panel.confirm { width: min(440px, calc(100% - 24px)); }
+.token-dialog-title { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.token-dialog-title p { margin-top: 2px; }
+.token-create-link { justify-self: start; font-size: 13px; font-weight: 600; color: var(--accent); text-decoration: none; }
+.token-create-link:hover { text-decoration: underline; }
 
 .panel-head, .panel-footer {
   padding: 16px 20px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 1;
@@ -2087,4 +2091,25 @@ details[open] summary { margin-bottom: 12px; }
   gap: 8px 14px;
   font: 12px/1.4 var(--mono);
   color: var(--muted);
+}
+
+/* "Your servers" pagination */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.pager-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.pager .button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

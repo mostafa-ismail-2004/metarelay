@@ -17,6 +17,7 @@
     "mcp/**/*.ts",
     "memory/**/*.ts",
     "relay/**/*.ts",
+    "scripts/**/*.ts",
     "skills/**/*.ts"
   ],
   "exclude": [

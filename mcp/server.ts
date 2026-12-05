@@ -26,6 +26,7 @@ import {
   type HarnessSyncResult,
 } from "./harness-sync.js";
 import { MetaRelayProxyServer } from "./proxy-server.js";
+import type { McpServerPreset } from "./presets.js";
 import { McpRegistry } from "./registry.js";
 import { SecretStore } from "./secrets.js";
 import { UpstreamManager } from "./upstream-manager.js";
@@ -51,6 +52,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
   ".ico": "image/x-icon",
 };
 
@@ -87,6 +89,8 @@ export async function createMetaRelayDaemon(options?: {
   relayRoots?: RelaySessionRoots;
   relayExecutor?: RelayExecutor;
   relayProbeRunner?: ProbeRunner;
+  /** Replaces the built-in MCP preset catalog (tests point presets at local mocks). */
+  presets?: readonly McpServerPreset[];
 }): Promise<MetaRelayDaemon> {
   const config = resolveConfig({
     ...options,
@@ -128,6 +132,7 @@ export async function createMetaRelayDaemon(options?: {
     registry,
     upstreams,
     proxy,
+    presets: options?.presets,
     scanHarnesses: () =>
       probeAllHarnesses({
         mcpUrl: `${config.baseUrl}/mcp`,

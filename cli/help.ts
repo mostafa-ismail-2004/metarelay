@@ -72,7 +72,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
     details: [
       "Subcommands:",
       "  list           List registered MCP servers and live status/tool counts",
-      "  presets        List built-in known OAuth MCP presets",
+      "  presets        List built-in MCP presets (one-click sign-in or paste a token)",
       "  add            Add a known preset (--preset) or custom stdio/http/sse server",
       "  remove <id>    Remove a registered MCP server and its stored secrets",
       "  reconnect <id> Reconnect an upstream server on the running daemon",
@@ -87,7 +87,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
   },
   "mcp:presets": {
     usage: "metarelay mcp presets [--json]",
-    summary: "List built-in official MCP servers available for 1-click OAuth setup.",
+    summary: "List built-in official MCP servers: [oauth] signs in with one click, [token] needs a pasted token, [token?] works without one.",
     details: ["Options:", "  --json          Output machine-readable JSON"],
   },
   "mcp:add": {
@@ -101,7 +101,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "  --transport <type>      http | sse | stdio",
       "  --url <url>             Remote MCP URL (for http/sse)",
       "  --auth <mode>           none | bearer | api_key | oauth",
-      "  --token <token>         Bearer token (stored in 0600 secret store)",
+      "  --token <token>         Bearer token, or the token a token preset needs (stored in 0600 secret store)",
       "  --api-key <key>         API key value (stored in 0600 secret store)",
       "  --header-name <name>    API key header name (default: X-API-Key)",
       "  --query-param <name>    Send API key as query parameter instead of header",
@@ -115,6 +115,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
     ],
     examples: [
       "metarelay mcp add --preset linear",
+      'metarelay mcp add --preset github --token "$GITHUB_PAT"',
       'metarelay mcp add --id my-api --url https://example.com/mcp --auth bearer --token "$TOKEN"',
       "metarelay mcp add --id playwright --command npx --arg -y --arg @playwright/mcp --concurrency 1",
     ],

@@ -19,6 +19,11 @@ interface PersistedOAuthState {
   updatedAt: number;
 }
 
+/** The callback URL MetaRelay registers with OAuth servers for an upstream server id. */
+export function oauthRedirectUrl(baseUrl: string, serverId: string): string {
+  return `${baseUrl}/api/mcp/servers/${encodeURIComponent(serverId)}/oauth/callback`;
+}
+
 export interface OAuthProviderOptions {
   serverId: string;
   oauthDir: string;

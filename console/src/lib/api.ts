@@ -37,12 +37,27 @@ export interface McpPreset {
   description: string;
   transport: "http" | "sse";
   url: string;
-  authType: "oauth" | "bearer" | "api_key";
-  defaultScopes?: string[];
+  connect: PresetConnect;
   docsUrl: string;
   icon: string;
   installed: boolean;
+  /** Runtime status of the installed server; absent when the preset is not installed. */
+  status?: ServerStatus;
+  /** Last connection error of the installed server, if any. */
+  statusError?: string;
 }
+
+/** How a catalog preset connects: one-click OAuth sign-in or a pasted token. */
+export type PresetConnect =
+  | { kind: "oauth" }
+  | {
+      kind: "token";
+      label: string;
+      createUrl: string;
+      hint: string;
+      optional: boolean;
+      validatesOn: "connect" | "use";
+    };
 
 export interface KeyValueField {
   key: string;
@@ -67,7 +82,7 @@ export interface ServerConfigView {
   auth?: {
     type: "none" | "bearer" | "api_key" | "oauth";
     hasSecret?: boolean;
-    in?: "header" | "query";
+    in?: "header" | "query" | "path";
     headerName?: string;
     prefix?: string;
     queryParam?: string;
@@ -89,17 +104,43 @@ export interface ProxiedTool {
   };
 }
 
+export type ServerStatus = "connected" | "connecting" | "needs_auth" | "error" | "disabled";
+
 export interface ServerSummary {
   config: ServerConfigView;
   runtime: {
     id: string;
-    status: "connected" | "connecting" | "needs_auth" | "error" | "disabled";
+    status: ServerStatus;
     error?: string;
     toolCount: number;
     tools: ProxiedTool[];
     hasOAuthTokens: boolean;
     lastConnectedAt?: number;
   };
+}
+
+/** Totals over every registered server, whatever page or search is shown. */
+export interface ServerListSummary {
+  servers: number;
+  connected: number;
+  tools: number;
+  attention: number;
+}
+
+export interface ServerPage {
+  servers: ServerSummary[];
+  /** Servers matching the search (all servers when there is none). */
+  total: number;
+  /** Page size asked for; null when the request was not paged. */
+  limit: number | null;
+  offset: number;
+  summary: ServerListSummary;
+}
+
+export interface ServerPageQuery {
+  q?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export type LongTermMemoryType =
@@ -276,7 +317,9 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: {
-      "content-type": "application/json",
+      // Only label requests that carry a body: Fastify rejects an empty body sent as JSON
+      // (FST_ERR_CTP_EMPTY_JSON_BODY), which broke every DELETE.
+      ...(init?.body != null ? { "content-type": "application/json" } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -300,11 +343,23 @@ export const metaRelayApi = {
       `/api/mcp/presets${query ? `?q=${encodeURIComponent(query)}` : ""}`,
       { signal },
     ),
-  getServers: () => jsonFetch<{ servers: ServerSummary[] }>("/api/mcp/servers"),
-  quickConnectPreset: (presetId: string) =>
+  getServers: (query: ServerPageQuery = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    if (query.q) params.set("q", query.q);
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const qs = params.toString();
+    return jsonFetch<ServerPage>(`/api/mcp/servers${qs ? `?${qs}` : ""}`, { signal });
+  },
+  quickConnectPreset: (presetId: string, token?: string) =>
     jsonFetch<{ server: ServerSummary }>("/api/mcp/servers", {
       method: "POST",
-      body: JSON.stringify({ presetId }),
+      body: JSON.stringify(token ? { presetId, token } : { presetId }),
+    }),
+  updateServerToken: (id: string, token: string) =>
+    jsonFetch<{ server: ServerSummary }>(`/api/mcp/servers/${encodeURIComponent(id)}/token`, {
+      method: "POST",
+      body: JSON.stringify({ token }),
     }),
   createServer: (payload: Record<string, unknown>) =>
     jsonFetch<{ server: ServerSummary }>("/api/mcp/servers", {

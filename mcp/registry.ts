@@ -6,6 +6,9 @@ import YAML from "yaml";
 import { z } from "zod";
 import { extractSecretKey, makeSecretRef, type SecretStore } from "./secrets.js";
 
+/** URL placeholder replaced by the API key when `auth.in` is "path". */
+export const TOKEN_PLACEHOLDER = "{token}";
+
 export const SERVER_ID_REGEX = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export const keyValueEntrySchema = z.object({
@@ -25,7 +28,8 @@ export const authConfigSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("api_key"),
     key: z.string().min(1),
-    in: z.enum(["header", "query"]).default("header"),
+    /** "path" substitutes the key into the server URL's {token} placeholder. */
+    in: z.enum(["header", "query", "path"]).default("header"),
     headerName: z.string().min(1).default("X-API-Key"),
     prefix: z.string().optional(),
     queryParam: z.string().min(1).default("api_key"),
@@ -89,7 +93,7 @@ export interface KeyValueFieldView {
 export interface AuthView {
   type: "none" | "bearer" | "api_key" | "oauth";
   hasSecret?: boolean;
-  in?: "header" | "query";
+  in?: "header" | "query" | "path";
   headerName?: string;
   prefix?: string;
   queryParam?: string;
@@ -137,7 +141,7 @@ export const upsertServerInputSchema = z.object({
       type: z.enum(["none", "bearer", "api_key", "oauth"]),
       token: z.string().optional(),
       key: z.string().optional(),
-      in: z.enum(["header", "query"]).optional(),
+      in: z.enum(["header", "query", "path"]).optional(),
       headerName: z.string().optional(),
       prefix: z.string().optional(),
       queryParam: z.string().optional(),
@@ -312,6 +316,9 @@ export class McpRegistry extends EventEmitter {
           keyRef = existingAuth.key;
         } else {
           throw new Error("API key is required");
+        }
+        if (authInput.in === "path" && !parsed.url.includes(TOKEN_PLACEHOLDER)) {
+          throw new Error(`url must contain ${TOKEN_PLACEHOLDER} when the API key goes in the URL path`);
         }
         auth = {
           type: "api_key",

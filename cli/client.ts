@@ -61,7 +61,8 @@ export async function tryDaemonJson<T>(
     const res = await fetchImpl(`${baseUrl}${pathname}`, {
       ...init,
       headers: {
-        "content-type": "application/json",
+        // Fastify rejects an empty body labelled as JSON, so bodyless calls (DELETE) skip it.
+        ...(init?.body != null ? { "content-type": "application/json" } : {}),
         ...(init?.headers ?? {}),
       },
     });

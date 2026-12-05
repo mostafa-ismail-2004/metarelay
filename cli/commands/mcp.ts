@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import type { MetaRelayConfig } from "../../mcp/config.js";
+import { describePresetConnect, presetServerInput } from "../../mcp/preset-auth.js";
 import { KNOWN_MCP_PRESETS, findPresetById } from "../../mcp/presets.js";
 import { McpRegistry } from "../../mcp/registry.js";
 import { SecretStore } from "../../mcp/secrets.js";
@@ -48,11 +49,17 @@ export async function runMcpCommand(
       allowPositionals: false,
     });
     if (parsed.values.json) {
-      io.stdout(JSON.stringify({ presets: KNOWN_MCP_PRESETS }, null, 2) + "\n");
+      const presets = KNOWN_MCP_PRESETS.map((preset) => {
+        const { auth: _auth, ...view } = preset;
+        return { ...view, connect: describePresetConnect(preset) };
+      });
+      io.stdout(JSON.stringify({ presets }, null, 2) + "\n");
       return 0;
     }
     for (const p of KNOWN_MCP_PRESETS) {
-      io.stdout(`${p.id.padEnd(14)} ${p.name.padEnd(28)} [${p.authType}] ${p.url}\n`);
+      const connect = describePresetConnect(p);
+      const kind = connect.kind === "oauth" ? "oauth" : connect.optional ? "token?" : "token";
+      io.stdout(`${p.id.padEnd(26)} ${p.name.padEnd(30)} [${kind.padEnd(6)}] ${p.url}\n`);
     }
     return 0;
   }
@@ -63,6 +70,7 @@ export async function runMcpCommand(
       options: { json: { type: "boolean", default: false } },
       allowPositionals: false,
     });
+    // No `limit`: the daemon returns every server in one response (only the console pages).
     const apiRes = baseUrl
       ? await tryDaemonJson<{
           servers: Array<{
@@ -139,7 +147,7 @@ export async function runMcpCommand(
     });
     if (parsed.values.help) {
       io.stdout(
-        "Usage:\n  metarelay mcp add --preset <id>\n  metarelay mcp add --id <id> --transport <http|sse|stdio> [--url <url> | --command <cmd>] [options]\n",
+        "Usage:\n  metarelay mcp add --preset <id> [--token <token>]\n  metarelay mcp add --id <id> --transport <http|sse|stdio> [--url <url> | --command <cmd>] [options]\n",
       );
       return 0;
     }
@@ -151,15 +159,22 @@ export async function runMcpCommand(
         io.stderr(`Unknown preset "${parsed.values.preset}". Run "metarelay mcp presets".\n`);
         return 1;
       }
-      payload = {
-        id: parsed.values.id ?? preset.id,
-        name: parsed.values.name ?? preset.name,
-        presetId: preset.id,
-        transport: preset.transport,
-        url: preset.url,
-        auth: { type: preset.authType, scopes: preset.defaultScopes },
-        enabled: true,
+      const input = {
+        id: parsed.values.id,
+        name: parsed.values.name,
+        token: parsed.values.token ?? parsed.values["api-key"],
       };
+      if (baseUrl) {
+        // The daemon builds the entry and verifies the token before saving it.
+        payload = { presetId: preset.id, ...input };
+      } else {
+        try {
+          payload = presetServerInput(preset, input);
+        } catch (err) {
+          io.stderr(`${err instanceof Error ? err.message : String(err)}. Pass it with --token.\n`);
+          return 1;
+        }
+      }
     } else {
       const id = parsed.values.id;
       const transport = parsed.values.transport ?? (parsed.values.command ? "stdio" : "http");
@@ -208,7 +223,7 @@ export async function runMcpCommand(
         body: JSON.stringify(payload),
       });
       if (apiRes.ok) {
-        io.stdout(`Added MCP server "${String(payload.id)}" (live daemon updated).\n`);
+        io.stdout(`Added MCP server "${String(payload.id ?? payload.presetId)}" (live daemon updated).\n`);
         return 0;
       }
       io.stderr(`Failed to add server: ${apiRes.error}\n`);

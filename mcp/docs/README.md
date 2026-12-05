@@ -28,7 +28,9 @@ Codex / Claude Code / OpenClaw / Antigravity
 | File | Responsibility |
 | --- | --- |
 | `mcp/config.ts` | Layered config loader (`config.yml` → `~/.metarelay/config.yml` → `METARELAY_*` env vars). |
-| `mcp/presets.ts` | Built-in catalog of known official MCP servers for 1-click Quick Connect. |
+| `mcp/presets.ts` | Built-in catalog of official remote MCP servers as plain data: each preset's `auth` is `{ kind: "oauth" }` (one-click sign-in via DCR) or `{ kind: "token", placement, ... }` (paste a token into a header, query parameter, or the URL's `{token}` path segment). |
+| `mcp/preset-auth.ts` | One `PresetAuthStrategy` per auth kind: describes the connect step to the console, turns a preset + user input into a registry entry, and verifies the preset without a human signing in. |
+| `mcp/preset-check.ts` | Runs the strategies' checks over the catalog with bounded concurrency and formats the report (`npm run check:presets`). |
 | `mcp/secrets.ts` | `0600` file-backed secret store (`~/.metarelay/.state/secrets.json`) and `${secret:*}` / `${ENV_VAR}` resolver. |
 | `mcp/registry.ts` | Zod-validated YAML registry (`~/.metarelay/mcp/servers.yaml`), atomic saves, UI secret masking, and debounced `fs.watch` hot-reload. |
 | `mcp/oauth.ts` | MCP OAuth 2.1 `OAuthClientProvider` with discovery, Dynamic Client Registration (DCR), PKCE, CSRF state verification, and `0600` token persistence. |
@@ -62,7 +64,7 @@ Codex / Claude Code / OpenClaw / Antigravity
 - **`http` (Streamable HTTP)** and **`sse` (legacy SSE)**: `url`, custom `headers` map, and `auth`:
   - `none` — unauthenticated
   - `bearer` — `Authorization: Bearer <token>`
-  - `api_key` — custom header (`headerName`, optional `prefix`) or query parameter (`queryParam`)
+  - `api_key` — custom header (`headerName`, optional `prefix`), query parameter (`queryParam`), or `in: path` (substituted into a `{token}` placeholder in `url`)
   - `oauth` — ChatGPT-style OAuth 2.1 (auto-discovery + DCR + PKCE; optional manual `clientId`, `clientSecret`, `scopes`)
 
 ---
@@ -98,9 +100,10 @@ All writes are atomic (`temp file → rename`) and preserve existing file permis
 | `GET /api/health` | Daemon status, active MCP endpoint, and tool/server counts. |
 | `GET /api/harnesses` | Unified live scan of host harnesses (installation/MCP sync detection, CLI auth availability, and available compaction models). |
 | `POST /api/harnesses/sync` | Trigger an immediate harness config sync. |
-| `GET /api/mcp/presets` | Built-in catalog of known MCP servers (with `installed` flag). |
-| `GET /api/mcp/servers` | All registered servers with masked config views and live runtime status/tools. |
-| `POST /api/mcp/servers` | Create a server from structured form JSON or `{ presetId }` Quick Connect shorthand. |
+| `GET /api/mcp/presets?q=` | Catalog search (case-insensitive, ranked); each preset carries `connect` (`oauth`, or `token` with label, create URL, hint, `optional`, `validatesOn`) `installed`, and the installed server's `status` / `statusError`, so catalog cards never need the paged server list. |
+| `GET /api/mcp/servers?q=&limit=&offset=` | One page of registered servers (masked config views plus live runtime status/tools), in registry order. Paging is opt-in: without `limit` every server is returned (`limit: null` in the response); with it, `limit` is 1–100 and `offset` ≥ 0, anything else is a 400. `q` filters case-insensitively on name, id, and transport. Returns `{ servers, total, limit, offset, summary }`: `total` counts the matches, `summary` (`servers`, `connected`, `tools`, `attention`) always covers every server. The console pages through it 20 at a time; `metarelay mcp list` sends no `limit` and gets everything in one request. |
+| `POST /api/mcp/servers` | Create a server from structured form JSON, or from a preset with `{ presetId, token? }`. Token presets whose server validates at connect are probed first; a rejected token returns 400 and nothing is saved. |
+| `POST /api/mcp/servers/:id/token` | Replace the token of a server added from a token preset (verified the same way before saving). |
 | `PUT /api/mcp/servers/:id` | Update a server (blank secret fields preserve existing stored secrets). |
 | `DELETE /api/mcp/servers/:id` | Disconnect, remove from `servers.yaml`, and delete associated secrets. |
 | `POST /api/mcp/servers/:id/reconnect` | Reconnect and refresh discovered tools. |
@@ -116,10 +119,21 @@ All writes are atomic (`temp file → rename`) and preserve existing file permis
 npm test
 ```
 
-Runs `mcp/__tests__/proxy.test.ts` covering:
+Runs `mcp/__tests__/proxy.test.ts` and `mcp/__tests__/presets.test.ts` (catalog integrity and icon safety, token placement mapping, token connect through the API against local mock servers, and the preset checker against mock OAuth servers). Covered in `proxy.test.ts`:
 - Tool name disambiguation (`<server>__<tool>`)
 - `0600` secret & OAuth token persistence and CSRF state verification
 - Registry secret masking & preservation on updates
 - `config.yml` default loading and `~/.metarelay/config.yml` overrides
 - Automatic harness sync across all 4 native config formats (Codex TOML, Claude/OpenClaw/Antigravity JSON)
 - End-to-end multi-client MCP proxy with local `stdio` (`concurrency: 1`) + bearer-authenticated remote HTTP MCP servers
+
+### Checking presets against the real vendors
+
+```bash
+npm run check:presets                       # all presets
+npm run check:presets -- --only linear,github
+npm run check:presets -- --discovery-only   # OAuth metadata only, no client registration
+METARELAY_CHECK_TOKEN_GITHUB=github_pat_... npm run check:presets -- --only github
+```
+
+No one signs in. OAuth presets go through discovery, dynamic client registration with the daemon's real redirect URL (registrations are cached in `~/.metarelay/.state/preset-checks/`), and a fetch of the sign-in page to confirm the vendor accepted the client. Token presets connect with an invalid token and confirm the server behaves as the preset's `validatesOn` says, or connect with a real token from `METARELAY_CHECK_TOKEN_<ID>`. The command exits non-zero when any preset fails.

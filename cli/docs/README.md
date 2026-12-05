@@ -36,6 +36,7 @@ metarelay sync [--json]
 metarelay mcp list [--json]
 metarelay mcp presets [--json]
 metarelay mcp add --preset linear
+metarelay mcp add --preset github --token "$GITHUB_PAT"
 metarelay mcp add --id my-api --transport http --url https://example.com/mcp --auth bearer --token "$TOKEN"
 metarelay mcp add --id local-tool --transport stdio --command npx --arg -y --arg @example/mcp --concurrency 1
 metarelay mcp reconnect <id>

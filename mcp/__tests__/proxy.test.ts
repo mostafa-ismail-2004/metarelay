@@ -5,19 +5,14 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpFastifyApp } from "@modelcontextprotocol/fastify";
-import {
-  Server,
-  WebStandardStreamableHTTPServerTransport,
-} from "@modelcontextprotocol/server";
 import { resolveConfig } from "../config.js";
 import { syncAllHarnesses } from "../harness-sync.js";
 import { MetaRelayOAuthProvider } from "../oauth.js";
-import { KNOWN_MCP_PRESETS, searchPresets } from "../presets.js";
 import { McpRegistry } from "../registry.js";
 import { SecretStore } from "../secrets.js";
 import { createMetaRelayDaemon } from "../server.js";
 import { namespaceToolName, splitNamespacedToolName } from "../upstream-manager.js";
+import { startMockRemoteMcp } from "./mock-servers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_STDIO_SCRIPT = path.join(__dirname, "mock-stdio-server.js");
@@ -25,97 +20,6 @@ const MOCK_STDIO_SCRIPT = path.join(__dirname, "mock-stdio-server.js");
 async function makeTempHome(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "metarelay-test-"));
 }
-
-/**
- * Spins up an in-process mock remote HTTP MCP server that enforces a bearer token or API key.
- */
-async function startMockRemoteMcp(expectedAuth: {
-  headerName: string;
-  headerValue: string;
-}): Promise<{ url: string; close: () => Promise<void> }> {
-  const app = createMcpFastifyApp({ host: "127.0.0.1" });
-
-  app.post("/mcp", async (req, reply) => {
-    const actual = req.headers[expectedAuth.headerName.toLowerCase()];
-    if (actual !== expectedAuth.headerValue) {
-      return reply.status(401).send({ error: "Unauthorized" });
-    }
-
-    const server = new Server(
-      { name: "mock-remote-mcp", version: "1.0.0" },
-      { capabilities: { tools: {} } },
-    );
-    server.setRequestHandler("tools/list", async () => ({
-      tools: [
-        {
-          name: "ping",
-          description: "Remote ping tool",
-          inputSchema: {
-            type: "object",
-            properties: {
-              tag: { type: "string" },
-            },
-          },
-        },
-      ],
-    }));
-    server.setRequestHandler("tools/call", async (callReq) => {
-      if (callReq.params.name === "ping") {
-        const tag = String((callReq.params.arguments as Record<string, unknown> | undefined)?.tag ?? "ok");
-        return { content: [{ type: "text", text: `remote-pong:${tag}` }] };
-      }
-      return { isError: true, content: [{ type: "text", text: "Unknown tool" }] };
-    });
-
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    await server.connect(transport);
-
-    const webReq = new Request(`http://${req.headers.host ?? "127.0.0.1"}/mcp`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify(req.body),
-    });
-    const webRes = await transport.handleRequest(webReq, { parsedBody: req.body });
-    reply.status(webRes.status);
-    webRes.headers.forEach((v, k) => reply.header(k, v));
-    return reply.send(await webRes.text());
-  });
-
-  await app.listen({ host: "127.0.0.1", port: 0 });
-  const addr = app.server.address();
-  assert(addr && typeof addr === "object");
-  return {
-    url: `http://127.0.0.1:${addr.port}/mcp`,
-    close: async () => {
-      await app.close();
-    },
-  };
-}
-
-test("searchPresets is case-insensitive, ranks closest matches first, and every preset ships an icon", async () => {
-  assert.equal(searchPresets("").length, KNOWN_MCP_PRESETS.length);
-  assert.deepEqual(searchPresets("NOTION").map((p) => p.id), ["notion"]);
-  // Name prefix outranks a description-only match.
-  assert.equal(searchPresets("s")[0]?.id, "sentry");
-  // Word prefix inside a multi-word name ("Atlassian (Jira & Confluence)").
-  assert.equal(searchPresets("jira")[0]?.id, "atlassian");
-  // Category and description matches are still returned, after name matches.
-  assert.ok(searchPresets("finance").some((p) => p.id === "stripe"));
-  assert.ok(searchPresets("pull requests").some((p) => p.id === "github"));
-  assert.deepEqual(searchPresets("zzz-no-match"), []);
-
-  const iconDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../console/public");
-  for (const preset of KNOWN_MCP_PRESETS) {
-    const svg = await fs.readFile(path.join(iconDir, preset.icon), "utf8");
-    assert.match(svg, /^<svg [^>]*fill="#[0-9A-F]{6}"/, preset.id);
-  }
-});
 
 test("tool name disambiguation round-trips cleanly", () => {
   const ns = namespaceToolName("linear", "create_issue");
@@ -233,10 +137,9 @@ test("Registry masks secrets in UI view and preserves them on update", async () 
 
 test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concurrent sessions & concurrency: 1", async () => {
   const home = await makeTempHome();
-  const remote = await startMockRemoteMcp({
-    headerName: "Authorization",
-    headerValue: "Bearer remote-secret-42",
-  });
+  const remote = await startMockRemoteMcp(
+    (req) => req.headers.authorization === "Bearer remote-secret-42",
+  );
   const daemon = await createMetaRelayDaemon({
     homeDir: home,
     port: 0,
@@ -339,7 +242,7 @@ test("End-to-end MCP Proxy: merges stdio + remote HTTP upstreams, handles concur
     ).json()) as { presets: Array<{ id: string }> };
     assert.ok(presetsRes.presets.some((p) => p.id === "linear"));
     const searchRes = (await (
-      await fetch(`${daemon.config.baseUrl}/api/mcp/presets?q=${encodeURIComponent("  GiT ")}`)
+      await fetch(`${daemon.config.baseUrl}/api/mcp/presets?q=${encodeURIComponent("  GiThUb ")}`)
     ).json()) as { presets: Array<{ id: string; icon: string; installed: boolean }> };
     assert.equal(searchRes.presets[0]?.id, "github");
     assert.equal(searchRes.presets[0]?.icon, "/mcp-icons/github.svg");

@@ -5,12 +5,13 @@ import {
   StreamableHTTPClientTransport,
   UnauthorizedError,
   type CallToolResult,
+  type OAuthClientProvider,
   type Tool,
 } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { MetaRelayConfig } from "./config.js";
-import { MetaRelayOAuthProvider } from "./oauth.js";
-import type { McpRegistry, RemoteServerConfig, ServerConfig } from "./registry.js";
+import { MetaRelayOAuthProvider, oauthRedirectUrl } from "./oauth.js";
+import { TOKEN_PLACEHOLDER, type McpRegistry, type RemoteServerConfig, type ServerConfig } from "./registry.js";
 import type { SecretStore } from "./secrets.js";
 
 export type UpstreamStatus = "connected" | "connecting" | "needs_auth" | "error" | "disabled";
@@ -87,13 +88,15 @@ export function splitNamespacedToolName(
   return { serverId, toolName };
 }
 
-function isAuthError(err: unknown): boolean {
+export function isAuthError(err: unknown): boolean {
   if (err instanceof UnauthorizedError) return true;
+  // SDK HTTP errors carry the status separately; the message holds only the response body.
+  if ((err as { data?: { status?: unknown } } | null)?.data?.status === 401) return true;
   const msg = err instanceof Error ? err.message : String(err);
   return /\b401\b|unauthorized|authentication required|invalid_token/i.test(msg);
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+export async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
@@ -106,6 +109,85 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: str
     ]);
   } finally {
     if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Builds the client transport for a remote server config: custom headers, bearer and
+ * API-key placement (header, query, or the URL's {token} path segment), or an OAuth
+ * provider. `resolve` turns stored values (e.g. ${secret:...} references) into plain text.
+ */
+export async function buildRemoteTransport(
+  cfg: RemoteServerConfig,
+  resolve: (value: string) => Promise<string> = async (value) => value,
+  authProvider?: OAuthClientProvider,
+): Promise<StreamableHTTPClientTransport | SSEClientTransport> {
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(cfg.headers)) {
+    headers[k] = await resolve(v);
+  }
+
+  let rawUrl = cfg.url;
+  let queryParam: [string, string] | undefined;
+  if (cfg.auth.type === "bearer") {
+    headers["Authorization"] = `Bearer ${await resolve(cfg.auth.token)}`;
+  } else if (cfg.auth.type === "api_key") {
+    const apiKey = await resolve(cfg.auth.key);
+    if (cfg.auth.in === "query") {
+      queryParam = [cfg.auth.queryParam, apiKey];
+    } else if (cfg.auth.in === "path") {
+      if (!rawUrl.includes(TOKEN_PLACEHOLDER)) {
+        throw new Error(`url must contain ${TOKEN_PLACEHOLDER} when the API key goes in the URL path`);
+      }
+      rawUrl = rawUrl.replaceAll(TOKEN_PLACEHOLDER, encodeURIComponent(apiKey));
+    } else {
+      headers[cfg.auth.headerName] = cfg.auth.prefix ? `${cfg.auth.prefix} ${apiKey}` : apiKey;
+    }
+  }
+
+  const url = new URL(rawUrl);
+  if (queryParam) url.searchParams.set(queryParam[0], queryParam[1]);
+  const requestInit: RequestInit | undefined =
+    Object.keys(headers).length > 0 ? { headers } : undefined;
+
+  return cfg.transport === "sse"
+    ? new SSEClientTransport(url, { requestInit, authProvider })
+    : new StreamableHTTPClientTransport(url, { requestInit, authProvider });
+}
+
+export type RemoteProbeResult =
+  | { ok: true; toolCount: number }
+  | { ok: false; authRejected: boolean; error: string };
+
+/**
+ * Connects to a remote server once, lists its tools, and disconnects. Used to verify a
+ * pasted token before saving it and by the preset checker. Never throws.
+ */
+export async function probeRemoteServer(
+  cfg: RemoteServerConfig,
+  options: {
+    resolve?: (value: string) => Promise<string>;
+    authProvider?: OAuthClientProvider;
+    timeoutMs?: number;
+  } = {},
+): Promise<RemoteProbeResult> {
+  const timeoutMs = options.timeoutMs ?? Math.min(cfg.timeoutMs, 20_000);
+  const client = new Client({ name: "metarelay-probe", version: "0.1.0" }, { capabilities: {} });
+  let transport: StreamableHTTPClientTransport | SSEClientTransport | undefined;
+  try {
+    transport = await buildRemoteTransport(cfg, options.resolve, options.authProvider);
+    await withTimeout(client.connect(transport), timeoutMs, "connect");
+    const { tools } = await withTimeout(client.listTools(), timeoutMs, "listTools");
+    return { ok: true, toolCount: tools.length };
+  } catch (err) {
+    return {
+      ok: false,
+      authRejected: isAuthError(err),
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    await client.close().catch(() => undefined);
+    await transport?.close().catch(() => undefined);
   }
 }
 
@@ -214,7 +296,7 @@ export class UpstreamManager extends EventEmitter {
     if (cfg.auth.type === "oauth" && cfg.auth.clientSecret) {
       clientSecret = await this.secrets.resolveString(cfg.auth.clientSecret);
     }
-    const redirectUrl = `${this.config.baseUrl}/api/mcp/servers/${encodeURIComponent(id)}/oauth/callback`;
+    const redirectUrl = oauthRedirectUrl(this.config.baseUrl, id);
     return new MetaRelayOAuthProvider({
       serverId: id,
       oauthDir: this.config.oauthDir,
@@ -232,38 +314,13 @@ export class UpstreamManager extends EventEmitter {
     transport: StreamableHTTPClientTransport | SSEClientTransport;
     oauthProvider?: MetaRelayOAuthProvider;
   }> {
-    const url = new URL(cfg.url);
-    const headers: Record<string, string> = {};
-
-    for (const [k, v] of Object.entries(cfg.headers)) {
-      headers[k] = await this.secrets.resolveString(v);
-    }
-
-    let oauthProvider: MetaRelayOAuthProvider | undefined;
-
-    if (cfg.auth.type === "bearer") {
-      const token = await this.secrets.resolveString(cfg.auth.token);
-      headers["Authorization"] = `Bearer ${token}`;
-    } else if (cfg.auth.type === "api_key") {
-      const apiKey = await this.secrets.resolveString(cfg.auth.key);
-      if (cfg.auth.in === "query") {
-        url.searchParams.set(cfg.auth.queryParam, apiKey);
-      } else {
-        const value = cfg.auth.prefix ? `${cfg.auth.prefix} ${apiKey}` : apiKey;
-        headers[cfg.auth.headerName] = value;
-      }
-    } else if (cfg.auth.type === "oauth") {
-      oauthProvider = await this.buildOAuthProvider(id, cfg);
-    }
-
-    const requestInit: RequestInit | undefined =
-      Object.keys(headers).length > 0 ? { headers } : undefined;
-
-    const transport =
-      cfg.transport === "sse"
-        ? new SSEClientTransport(url, { requestInit, authProvider: oauthProvider })
-        : new StreamableHTTPClientTransport(url, { requestInit, authProvider: oauthProvider });
-
+    const oauthProvider =
+      cfg.auth.type === "oauth" ? await this.buildOAuthProvider(id, cfg) : undefined;
+    const transport = await buildRemoteTransport(
+      cfg,
+      (value) => this.secrets.resolveString(value),
+      oauthProvider,
+    );
     return { transport, oauthProvider };
   }
 
