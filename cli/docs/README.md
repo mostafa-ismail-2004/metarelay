@@ -1,6 +1,6 @@
 # MetaRelay CLI (`cli/`)
 
-The `cli/` module provides the cross-platform `metarelay` terminal workflow for **Linux**, **macOS**, and **Windows**, including dynamic tab completion for `bash`, `zsh`, `fish`, and `powershell`.
+The `cli/` module provides the cross-platform `metarelay` command-line interface for **Linux**, **macOS**, and **Windows**, including dynamic tab completion for `bash`, `zsh`, `fish`, and `powershell`.
 
 ---
 

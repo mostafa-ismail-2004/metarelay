@@ -20,7 +20,6 @@ export interface HostHarness {
   installed: boolean;
   synced: boolean;
   supportsCompaction: boolean;
-  supportsWorkflow: boolean;
   compactionId?: NativeCompactionHarnessId;
   status: HarnessHealthStatus;
   ready: boolean;
@@ -175,66 +174,6 @@ export interface SkillFileContent {
   skill: string;
   path: string;
   content: string;
-}
-
-export type WorkflowHarness = string;
-
-export interface WorkflowSchedule {
-  cron: string;
-  enabled: boolean;
-  harness: WorkflowHarness;
-  model?: string;
-  timeoutMs: number;
-}
-
-export interface WorkflowMeta {
-  id: string;
-  name: string;
-  title: string;
-  description: string;
-  tags: string[];
-  schedule?: WorkflowSchedule;
-  path: string;
-  revision: string;
-  updatedAt: string;
-}
-
-export interface WorkflowDocument extends WorkflowMeta {
-  body: string;
-  raw: string;
-}
-
-export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "dry_run";
-
-export interface WorkflowRunRecord {
-  runId: string;
-  workflowId?: string;
-  workflow: string;
-  trigger: "manual" | "schedule" | "api";
-  status: WorkflowRunStatus;
-  harness: string;
-  model?: string;
-  command?: string;
-  startedAt: string;
-  finishedAt?: string;
-  durationMs?: number;
-  exitCode?: number | null;
-  summary?: string;
-  error?: string;
-  logFile: string;
-}
-
-export interface WorkflowRunDetail {
-  record: WorkflowRunRecord;
-  log: string;
-}
-
-export interface SyncSchedulesResult {
-  ok: boolean;
-  platform: "linux" | "darwin" | "win32";
-  backend: "crontab" | "launchd" | "schtasks";
-  scheduled: string[];
-  removed: string[];
 }
 
 export type RelayMode = "raw" | "compact";
@@ -484,75 +423,6 @@ export const metaRelayApi = {
     jsonFetch<{ ok: boolean; name: string }>(`/api/skills/${encodeURIComponent(name)}`, {
       method: "DELETE",
     }),
-
-  // Workflows
-  listWorkflows: (opts?: { tag?: string; scheduledOnly?: boolean }) => {
-    const params = new URLSearchParams();
-    if (opts?.tag) params.set("tag", opts.tag);
-    if (opts?.scheduledOnly) params.set("scheduledOnly", "true");
-    const qs = params.toString();
-    return jsonFetch<{ workflows: WorkflowMeta[] }>(`/api/workflows${qs ? `?${qs}` : ""}`);
-  },
-  loadWorkflow: (name: string) =>
-    jsonFetch<{ workflow: WorkflowDocument }>(`/api/workflows/${encodeURIComponent(name)}`),
-  writeWorkflow: (payload: {
-    name: string;
-    title: string;
-    description: string;
-    tags?: string[];
-    schedule?: WorkflowSchedule | null;
-    body: string;
-    expectedRevision?: string;
-  }) =>
-    jsonFetch<{ workflow: WorkflowDocument }>("/api/workflows", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  deleteWorkflow: (name: string) =>
-    jsonFetch<{ ok: boolean; name: string }>(`/api/workflows/${encodeURIComponent(name)}`, {
-      method: "DELETE",
-    }),
-  seedWorkflows: () =>
-    jsonFetch<{ ok: boolean; created: string[]; skipped: string[] }>(
-      "/api/workflows/seed",
-      { method: "POST", body: "{}" },
-    ),
-  syncWorkflowSchedules: () =>
-    jsonFetch<SyncSchedulesResult>("/api/workflows/sync-schedules", {
-      method: "POST",
-      body: "{}",
-    }),
-  updateWorkflowSchedule: (
-    name: string,
-    schedule: WorkflowSchedule | null,
-    syncOs = true,
-  ) =>
-    jsonFetch<{ workflow: WorkflowDocument; sync?: Omit<SyncSchedulesResult, "ok"> }>(
-      `/api/workflows/${encodeURIComponent(name)}/schedule`,
-      {
-        method: "PUT",
-        body: JSON.stringify({ schedule, syncOs }),
-      },
-    ),
-  runWorkflow: (
-    name: string,
-    opts?: { harness?: WorkflowHarness; model?: string; dryRun?: boolean },
-  ) =>
-    jsonFetch<{ run: WorkflowRunRecord }>(
-      `/api/workflows/${encodeURIComponent(name)}/run`,
-      {
-        method: "POST",
-        body: JSON.stringify(opts ?? {}),
-      },
-    ),
-  listWorkflowRuns: (name: string, limit = 25) =>
-    jsonFetch<{ workflow: string; runs: WorkflowRunRecord[] }>(
-      `/api/workflows/${encodeURIComponent(name)}/runs?limit=${limit}`,
-    ),
-  readWorkflowRunLog: (name: string, runId: string) =>
-    jsonFetch<WorkflowRunDetail>(
-      `/api/workflows/${encodeURIComponent(name)}/runs/${encodeURIComponent(runId)}`,
-    ),
 
   // Session Relay
   getRelayConfig: () => jsonFetch<{ relay: RelayConfig }>("/api/relay/config"),

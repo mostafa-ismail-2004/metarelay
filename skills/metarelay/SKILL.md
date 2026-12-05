@@ -1,11 +1,11 @@
 ---
 name: metarelay
-description: Use MetaRelay's shared MCP tools for cross-harness memory, skills, workflows, and session relay handoffs across Codex, Claude Code, OpenClaw, and Antigravity. Load this skill whenever starting a non-trivial task, switching harnesses or pulling a handoff, recording a decision or user correction, or checking shared skills.
+description: Use MetaRelay's shared MCP tools for cross-harness memory, skills, and session relay handoffs across Codex, Claude Code, OpenClaw, and Antigravity. Load this skill whenever starting a non-trivial task, switching harnesses or pulling a handoff, recording a decision or user correction, or checking shared skills.
 ---
 
 # MetaRelay — Shared Workspace Skill
 
-MetaRelay connects your local AI harnesses (Codex, Claude Code, OpenClaw, Antigravity) to one shared workspace. Always interact with shared skills, memory, workflows, and session relay through MetaRelay's MCP tools (`skill_*`, `memory_*`, `workflow_*`, `relay_*`) — **never** read or write `~/.metarelay/` via raw shell or filesystem tools.
+MetaRelay connects your local AI harnesses (Codex, Claude Code, OpenClaw, Antigravity) to one shared workspace. Always interact with shared skills, memory, and session relay through MetaRelay's MCP tools (`skill_*`, `memory_*`, `relay_*`) — **never** read or write `~/.metarelay/` via raw shell or filesystem tools.
 
 ---
 
@@ -18,31 +18,7 @@ Skills follow 3-level Progressive Disclosure so your context stays lean:
 
 ---
 
-## 2. Shared Workflows (Reusable & Scheduled Procedures)
-
-Know when to use **Workflow** vs. **Skill** vs. **Memory**:
-- **Workflow (`workflow_*`)**: A repeatable, step-by-step procedure or scheduled job (e.g. Friday secretary review, weekly memory consolidation, release checklist).
-- **Skill (`skill_*`)**: Domain expertise, standards, or tool patterns applied across many different tasks.
-- **Memory (`memory_*`)**: Facts, preferences, decisions, lessons, and outputs produced *by* tasks or workflows.
-
-### Running & Discovering Workflows
-1. Check the 1-line workflow catalog in MetaRelay's MCP instructions, or call `workflow_list(tag?, scheduledOnly?)`.
-2. When the user asks to run a named or recurring procedure, call `workflow_load(name)` first and follow its steps verbatim.
-3. To check what a scheduled workflow did on previous runs, call `workflow_runs(name, limit?)`.
-
-### Creating & Updating Workflows (`workflow_write`)
-1. Provide a lowercase slug `name`, clear `title`, concise 1–2 sentence `description` (shown in MCP instructions), and explicit step-by-step Markdown `body`.
-2. Each workflow gets a stable auto-generated `id` (`wf_<hex>`) preserved across edits — do not overwrite or invent IDs manually.
-3. Optional `schedule` block for OS-cron execution:
-   - `cron`: standard 5-field expression (e.g. `"0 17 * * 5"` for Fridays at 17:00)
-   - `enabled`: default `false` unless the user explicitly asks to activate the schedule
-   - `harness`: `"auto"` | `"codex"` | `"claude"` | `"openclaw"` (omit `model` to use the harness's default)
-   - Note: enabling or changing a schedule in Markdown only updates the file; tell the user to run `metarelay workflows sync-schedules` (or toggle it in the Console) if OS cron sync is needed.
-4. **Conflict safety**: Before editing an existing workflow, call `workflow_load(name)` and pass its `revision` as `expectedRevision`. On conflict, merge and retry — never blindly overwrite.
-
----
-
-## 3. Reading Shared Memory
+## 2. Reading Shared Memory
 
 1. **Start of a non-trivial task, handoff, or past-work question**:
    - Call `memory_brief()` first.
@@ -54,7 +30,7 @@ Know when to use **Workflow** vs. **Skill** vs. **Memory**:
 
 ---
 
-## 4. Writing Shared Memory (2-Tier Model)
+## 3. Writing Shared Memory (2-Tier Model)
 
 You have full authority to write directly to **long-term** memory OR log to **short-term** memory depending on durability:
 
@@ -64,7 +40,7 @@ Use `memory_write` immediately when the signal is clearly durable:
 | `type` | Target Path | When to use |
 | --- | --- | --- |
 | `profile` | `USER.md` | Enduring user preferences, tone, stack, or communication rules |
-| `decision` | `decisions/<slug>.md` | Architectural, product, or workflow decisions and their rationale |
+| `decision` | `decisions/<slug>.md` | Architectural, product, or process decisions and their rationale |
 | `lesson` | `lessons/<slug>.md` | User corrections or gotchas so **no other harness repeats the mistake** |
 | `project` | `projects/<slug>.md` | Repo architecture, key invariants, and milestone status |
 | `review` | `reviews/<YYYY-MM-DD>-<slug>.md` | Periodic reviews (e.g. Friday review) and cross-harness handoff summaries |
@@ -80,7 +56,7 @@ Use `memory_log(text, { harness, tags? })` for working highlights, intermediate 
 
 ---
 
-## 5. Metadata & Conflict-Safety Rules
+## 4. Metadata & Conflict-Safety Rules
 
 1. **Always write a crisp `summary`** (1–2 sentences) and concise `tags` in every `memory_write` call so other harnesses can decide whether to open the file from `memory_list()` alone.
 2. **Always pass `updatedBy`** with your harness name (`codex`, `claude`, `openclaw`, or `antigravity`).
@@ -90,7 +66,7 @@ Use `memory_log(text, { harness, tags? })` for working highlights, intermediate 
 
 ---
 
-## 6. Weekly Consolidation Protocol
+## 5. Weekly Consolidation Protocol
 
 When asked to consolidate short-term memory:
 1. Call `memory_read("short-term.md")` and record its exact `revision`.
@@ -99,7 +75,7 @@ When asked to consolidate short-term memory:
 4. Discard ephemeral or obsolete lines.
 ---
 
-## 7. Cross-Harness Session Relay (`relay_*`)
+## 6. Cross-Harness Session Relay (`relay_*`)
 
 Use Session Relay whenever continuing work started in another harness (Codex, Claude Code, OpenClaw, or Antigravity):
 

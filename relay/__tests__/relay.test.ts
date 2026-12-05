@@ -56,7 +56,7 @@ async function makeTempDir(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "metarelay-relay-test-"));
 }
 
-test("Harness failures reach REST and workflow history while the daemon stays healthy and accepts retries", async () => {
+test("Harness failures reach REST while the daemon stays healthy and accepts retries", async () => {
   const tmp = await makeTempDir();
   const roots = await seedMockHarnessSessions(tmp);
   const fixture = path.join(tmp, "failing-harness.cjs");
@@ -95,7 +95,6 @@ if (mode === "pipe") {
       },
       buildInvocation: () => ({ harness: "codex", ...invocation() }),
     },
-    workflow: { buildInvocation: () => ({ harness: "codex", ...invocation() }) },
   });
   const daemon = await createMetaRelayDaemon({
     homeDir: path.join(tmp, "home"), port: 0, watchRegistry: false,
@@ -104,7 +103,6 @@ if (mode === "pipe") {
   });
   try {
     const baseUrl = await daemon.start();
-    await daemon.workflows.seedDefaults();
     const post = (url: string, body: object) => fetch(`${baseUrl}${url}`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     });
@@ -119,20 +117,8 @@ if (mode === "pipe") {
       const extraction = await extract();
       assert.notEqual(extraction.status, 200);
       assert.match((await extraction.json() as { error: string }).error, expected);
-      const response = await post("/api/workflows/secretary/run", { harness: "codex" });
-      assert.equal(response.status, 200);
-      const { run } = await response.json() as { run: { status: string; error: string; runId: string } };
-      assert.equal(run.status, "failed");
-      assert.match(run.error, expected);
-      const saved = await daemon.workflowHistory.readRunLog("secretary", run.runId);
-      assert.match(saved!.log, expected);
       assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
     }
-    mode = "auth";
-    const failedSchedule = await daemon.workflowRunner.run("secretary", { trigger: "schedule", harnessOverride: "codex" });
-    assert.equal(failedSchedule.status, "failed");
-    assert.match(failedSchedule.error!, /Authentication required/);
-    assert.equal((await daemon.workflowHistory.readRunLog("secretary", failedSchedule.runId))?.record.trigger, "schedule");
     mode = "probe";
     const discovery = await fetch(`${baseUrl}/api/harnesses`);
     assert.equal(discovery.status, 200);
@@ -144,10 +130,6 @@ if (mode === "pipe") {
     assert.equal(reports.find((h) => h.id === "codex")?.status, "error");
     mode = "success";
     assert.equal((await extract()).status, 200);
-    const recovered = await post("/api/workflows/secretary/run", { harness: "codex" });
-    assert.equal((await recovered.json() as { run: { status: string } }).run.status, "succeeded");
-    const scheduled = await daemon.workflowRunner.run("secretary", { trigger: "schedule", harnessOverride: "codex" });
-    assert.equal(scheduled.status, "succeeded");
     assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
   } finally {
     unregister();
@@ -306,7 +288,7 @@ async function seedMockHarnessSessions(rootDir: string): Promise<RelaySessionRoo
     [
       JSON.stringify({
         type: "USER_INPUT",
-        content: "<USER_REQUEST>\nBuild workflow cron runner\n</USER_REQUEST>",
+        content: "<USER_REQUEST>\nBuild session handoff staging\n</USER_REQUEST>",
         created_at: "2026-12-02T10:00:00Z",
       }),
       JSON.stringify({
@@ -315,7 +297,7 @@ async function seedMockHarnessSessions(rootDir: string): Promise<RelaySessionRoo
       }),
       JSON.stringify({
         type: "PLANNER_RESPONSE",
-        content: "Implemented workflows/runner.ts and scheduler.ts.",
+        content: "Implemented relay/handoffs.ts and relay/api.ts.",
         created_at: "2026-12-02T10:01:00Z",
       }),
     ].join("\n") + "\n",
@@ -401,8 +383,8 @@ test("Native extractors read Codex, Claude, OpenClaw, and Antigravity sessions a
   const agy = await extractSessionTurns("antigravity", undefined, roots);
   assert.equal(agy.session.sessionId, "agy-conv-004");
   assert.equal(agy.turns.length, 2);
-  assert.equal(agy.turns[0]?.text, "Build workflow cron runner");
-  assert.equal(agy.turns[1]?.text, "Implemented workflows/runner.ts and scheduler.ts.");
+  assert.equal(agy.turns[0]?.text, "Build session handoff staging");
+  assert.equal(agy.turns[1]?.text, "Implemented relay/handoffs.ts and relay/api.ts.");
 });
 
 test("OpenClaw SQLite extractor reads plain and zstd-compressed events read-only", async () => {

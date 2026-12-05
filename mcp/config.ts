@@ -45,11 +45,6 @@ const configFileSchema = z.object({
       autoSyncOnStart: z.boolean().optional(),
     })
     .optional(),
-  workflows: z
-    .object({
-      defaultHarness: z.string().min(1).optional(),
-    })
-    .optional(),
   relay: z
     .object({
       keepRecentTurns: z.number().int().min(0).max(20).optional(),
@@ -66,12 +61,10 @@ export interface MetaRelayConfig {
   mcpDir: string;
   memoryDir: string;
   skillsDir: string;
-  workflowsDir: string;
   serversFile: string;
   stateDir: string;
   secretsFile: string;
   oauthDir: string;
-  workflowRunsDir: string;
   relayCacheDir: string;
   relayHandoffsDir: string;
   harnessHealthFile: string;
@@ -83,7 +76,6 @@ export interface MetaRelayConfig {
   consolePort: number;
   consoleUrl: string;
   autoSyncHarnesses: boolean;
-  defaultWorkflowHarness: string;
   relay: RelayConfig;
 }
 
@@ -193,16 +185,9 @@ export function resolveConfig(overrides?: {
     baseYaml.harnesses?.autoSyncOnStart ??
     true;
 
-  const defaultWorkflowHarness =
-    process.env.METARELAY_DEFAULT_WORKFLOW_HARNESS ??
-    userYaml.workflows?.defaultHarness ??
-    baseYaml.workflows?.defaultHarness ??
-    "codex";
-
   const mcpDir = path.join(initialHome, "mcp");
   const memoryDir = path.join(initialHome, "memory");
   const skillsDir = path.join(initialHome, "skills");
-  const workflowsDir = path.join(initialHome, "workflows");
   const stateDir = path.join(initialHome, ".state");
 
   const relay: RelayConfig = {
@@ -217,12 +202,10 @@ export function resolveConfig(overrides?: {
     mcpDir,
     memoryDir,
     skillsDir,
-    workflowsDir,
     serversFile: path.join(mcpDir, "servers.yaml"),
     stateDir,
     secretsFile: path.join(stateDir, "secrets.json"),
     oauthDir: path.join(stateDir, "oauth"),
-    workflowRunsDir: path.join(stateDir, "workflow-runs"),
     relayCacheDir: path.join(stateDir, "relay-cache"),
     relayHandoffsDir: path.join(stateDir, "relay-handoffs"),
     harnessHealthFile: path.join(stateDir, "harness-health.json"),
@@ -234,14 +217,13 @@ export function resolveConfig(overrides?: {
     consolePort,
     consoleUrl,
     autoSyncHarnesses,
-    defaultWorkflowHarness,
     relay,
   };
 }
 
 /**
  * Persists user relay preferences in ~/.metarelay/config.yml without clobbering
- * other sections (`server`, `console`, `storage`, `harnesses`, `workflows`).
+ * other sections (`server`, `console`, `storage`, `harnesses`).
  */
 export async function updateUserRelayConfig(
   userConfigFile: string,

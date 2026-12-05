@@ -16,9 +16,6 @@ Single-page React + Vite web console served by the MetaRelay daemon (default `ht
   - Level 1 searchable, tag-filtered skill catalog with triggers and file counts.
   - Level 2 instructions viewer and structured Create/Edit modal (`expectedRevision`-checked).
   - Level 3 companion files browser (`references/`, `scripts/`) fetched on demand via `/api/skills/:name/file`.
-- **Workflows (`console/src/components/WorkflowsView.tsx`)**: Live OS-cron-backed workflow studio backed by `/api/workflows/*`:
-  - Searchable catalog with immutable `wf_...` IDs, `Seed Defaults`, `Sync OS Schedules`, quick `Run Now` / `Dry Run`, and schedule toggles.
-  - Two-tab inspector: **Definition & Schedule** (cron presets, `auto | codex | claude | openclaw` harness selector, optional model override, timeout, Save & Sync OS) and **Run History** (status/trigger pills, duration, expandable monospace run logs).
 
 ## Development & Build
 

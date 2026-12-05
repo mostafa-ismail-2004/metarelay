@@ -124,7 +124,6 @@ export interface UnifiedHarnessStatus extends DetectedHarness {
   label: string;
   provider: string;
   supportsCompaction: boolean;
-  supportsWorkflow: boolean;
   compactionId?: NativeCompactionHarnessId;
   status: HarnessHealthStatus;
   ready: boolean;
@@ -156,19 +155,10 @@ export interface HarnessCompactionAdapter {
   }): CompactionInvocation;
 }
 
-export interface WorkflowInvocation extends HarnessProcessInvocation {
-  harness: string;
-}
-
-export type HarnessExecutionPurpose = "compaction" | "workflow";
-
+/** Prepares a compaction invocation and interprets its result for one harness CLI. */
 export interface HarnessExecutionPolicy {
-  prepare(invocation: HarnessProcessInvocation, purpose: HarnessExecutionPurpose): HarnessProcessInvocation;
-  interpret(result: HarnessProcessResult, purpose: HarnessExecutionPurpose): HarnessProcessResult;
-}
-
-export interface HarnessWorkflowAdapter {
-  buildInvocation(params: { prompt: string; model?: string }): WorkflowInvocation;
+  prepare(invocation: HarnessProcessInvocation): HarnessProcessInvocation;
+  interpret(result: HarnessProcessResult): HarnessProcessResult;
 }
 
 export interface HarnessAdapter {
@@ -190,6 +180,5 @@ export interface HarnessAdapter {
   }>;
   compaction?: HarnessCompactionAdapter;
   sessions?: HarnessSessionAdapter;
-  workflow?: HarnessWorkflowAdapter;
   execution?: HarnessExecutionPolicy;
 }

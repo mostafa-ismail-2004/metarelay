@@ -9,7 +9,6 @@ import {
   getHarnessAdapter,
   listCompactionAdapters,
   listHarnessAdapters,
-  listWorkflowAdapters,
   normalizeHarnessId,
   probeAllHarnesses,
   registerHarnessAdapter,
@@ -43,12 +42,6 @@ test("Harness registry lists built-in adapters, resolves aliases, and probes dyn
     ["codex", "claude", "agy", "cursor", "opencode"],
   );
 
-  const workflowAdapters = listWorkflowAdapters();
-  assert.deepEqual(
-    workflowAdapters.map((a) => a.id),
-    ["codex", "claude", "openclaw", "antigravity", "cursor", "opencode", "hermes"],
-  );
-
   assert.equal(normalizeHarnessId("AGY"), "antigravity");
   assert.equal(normalizeHarnessId("claude"), "claude");
   assert.equal(getHarnessAdapter("agy")?.id, "antigravity");
@@ -75,13 +68,10 @@ test("Harness registry lists built-in adapters, resolves aliases, and probes dyn
       },
     });
     assert.equal(probed.find((h) => h.id === "codex")?.ready, true);
-    assert.equal(probed.find((h) => h.id === "codex")?.supportsWorkflow, true);
     assert.equal(probed.find((h) => h.id === "claude")?.status, "auth_required");
-    assert.equal(probed.find((h) => h.id === "claude")?.supportsWorkflow, true);
     assert.equal(probed.find((h) => h.id === "openclaw")?.installed, false);
-    assert.equal(probed.find((h) => h.id === "openclaw")?.supportsWorkflow, false);
 
-    // Simulate Antigravity IDE config present on disk while `agy` CLI is ENOENT -> workflow must be gated off
+    // Simulate Antigravity IDE config present on disk while the `agy` CLI is ENOENT
     await fs.mkdir(path.join(tmpHome, ".gemini", "config"), { recursive: true });
     await fs.writeFile(path.join(tmpHome, ".gemini", "config", "mcp_config.json"), "{}", "utf8");
     const probedIdeOnly = await probeAllHarnesses({
@@ -92,7 +82,6 @@ test("Harness registry lists built-in adapters, resolves aliases, and probes dyn
     const agyIde = probedIdeOnly.find((h) => h.id === "antigravity");
     assert.equal(agyIde?.installed, true);
     assert.equal(agyIde?.status, "not_installed");
-    assert.equal(agyIde?.supportsWorkflow, false);
   } finally {
     await fs.rm(tmpHome, { recursive: true, force: true });
   }
@@ -217,8 +206,6 @@ test("registerHarnessAdapter extends scan, compaction, and normalization horizon
     assert.equal(custom.installed, true);
     assert.equal(custom.ready, true);
     assert.equal(custom.supportsCompaction, false);
-    assert.equal(custom.supportsWorkflow, false);
-    assert.equal(listWorkflowAdapters().some((a) => a.id === "custom-cli"), false);
   } finally {
     unregister();
     await fs.rm(customConfig, { force: true });

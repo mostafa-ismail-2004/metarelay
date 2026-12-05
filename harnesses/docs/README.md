@@ -22,33 +22,31 @@ Consumers retain their existing interfaces:
 - `defaultProbeRunner` feeds authentication/model discovery; individual adapter
   exceptions become error reports so other harnesses remain discoverable.
 - Relay compaction returns diagnostics through its existing REST/MCP/CLI errors.
-- Workflow execution persists a failed run with its diagnostic and log, including
-  scheduled runs, and releases the workflow lock so retry is possible.
 
 No automatic retry, fallback harness, or authentication attempt is performed.
 
 ## Adapter execution policies
 
-Compaction and workflows pass through `executeHarness` in `harnesses/execution.ts`
-before reaching the shared process runner. Each adapter owns an `execution`
-policy that prepares the command and interprets its result. Policies set an
+Compaction passes through `executeHarness` in `harnesses/execution.ts` before
+reaching the shared process runner. Each compaction adapter owns an `execution`
+policy that prepares a read-only, tool-free command and interprets its result. Policies set an
 explicit working directory; they do not create a managed workspace or persist
 global trust. Workspace provisioning and the setup script are deferred.
 
 - Codex uses supported per-run configuration, not the version-dependent `--trust`
-  flag. Compaction is read-only and excludes personal config/rules; workflows use
-  workspace-write and scoped project trust. Approval-required actions are denied
-  instead of waiting for an interactive prompt.
-- Claude compaction disables tools and MCP. Workflow calls allow the file/shell
-  tools and MetaRelay MCP tools without interactive prompts, respecting configured
-  deny rules. JSON errors and permission denials fail the operation.
-- Cursor receives `--trust` and an explicit `--workspace`. Compaction keeps ask
-  mode; existing workflow execution options are preserved.
-- Antigravity receives session-only trusted-workspace settings. It streams the
-  transcript over stdin as a user event, checks the terminal result, and treats
-  explicit permission-denial diagnostics as failure even with exit code zero.
-- OpenCode compaction selects plan mode. OpenClaw and Hermes retain their own
-  configured agent/unattended permissions rather than receiving a global bypass.
+  flag. It runs in a read-only sandbox and excludes personal config/rules.
+  Approval-required actions are denied instead of waiting for an interactive prompt.
+- Claude disables tools, MCP, and slash commands. JSON errors and permission
+  denials fail the operation.
+- Cursor receives `--trust` and an explicit `--workspace`, and keeps ask mode.
+- Antigravity receives session-only trusted-workspace settings in plan mode with
+  commands, writes, and MCP denied. It streams the transcript over stdin as a user
+  event, checks the terminal result, and treats explicit permission-denial
+  diagnostics as failure even with exit code zero.
+- OpenCode selects plan mode.
+- OpenClaw, Hermes, and VS Code have no compaction adapter and no execution
+  policy. MetaRelay only runs `openclaw --version` / `hermes --version` to report
+  whether the CLI is installed.
 
 The default data directory is `~/.metarelay`; `METARELAY_HOME` and explicit home
 overrides still take precedence. The source checkout keeps its existing name.
@@ -60,4 +58,4 @@ where advertised; a bare alias is exposed as Default when its catalog doesn't
 state the effort. No Medium alias or model ID is invented for that case.
 
 Run `npm test` for real subprocess failure tests and an API integration test that
-checks daemon health, workflow history, and successful retries after failures.
+checks daemon health and successful retries after compaction failures.

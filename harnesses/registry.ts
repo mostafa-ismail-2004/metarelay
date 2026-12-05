@@ -1,5 +1,5 @@
 import { parseCursorModelOptions } from "./cursor-models.js";
-import { codexExecution, claudeExecution, antigravityExecution, cursorExecution, opencodeExecution, nativeExecution } from "./execution.js";
+import { codexExecution, claudeExecution, antigravityExecution, cursorExecution, opencodeExecution } from "./execution.js";
 import { harnessErrorMessage, runHarnessProcess } from "./process.js";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -30,11 +30,9 @@ import {
   type HarnessProbeContext,
   type HarnessSessionAdapter,
   type HarnessSyncResult,
-  type HarnessWorkflowAdapter,
   type ProbeCommandResult,
   type ProbeRunner,
   type UnifiedHarnessStatus,
-  type WorkflowInvocation,
 } from "./types.js";
 
 const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
@@ -639,16 +637,6 @@ const codexAdapter: HarnessAdapter = {
     },
   },
   sessions: codexSessionAdapter,
-  workflow: {
-    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
-      const args = ["exec"];
-      if (model) {
-        args.push("-c", `model="${model}"`);
-      }
-      args.push("-");
-      return { harness: "codex", command: "codex", args, stdin: prompt };
-    },
-  },
 };
 
 const claudeAdapter: HarnessAdapter = {
@@ -751,19 +739,9 @@ const claudeAdapter: HarnessAdapter = {
     },
   },
   sessions: claudeSessionAdapter,
-  workflow: {
-    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
-      const args = ["-p"];
-      if (model) {
-        args.push("--model", model);
-      }
-      return { harness: "claude", command: "claude", args, stdin: prompt };
-    },
-  },
 };
 
 const openclawAdapter: HarnessAdapter = {
-  execution: nativeExecution,
   id: "openclaw",
   name: "OpenClaw",
   label: "OpenClaw",
@@ -842,16 +820,6 @@ const openclawAdapter: HarnessAdapter = {
     };
   },
   sessions: openclawSessionAdapter,
-  workflow: {
-    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
-      const args = ["agent", "--local"];
-      if (model) {
-        args.push("--model", model);
-      }
-      args.push("-m", prompt);
-      return { harness: "openclaw", command: "openclaw", args };
-    },
-  },
 };
 
 const antigravityAdapter: HarnessAdapter = {
@@ -961,15 +929,6 @@ const antigravityAdapter: HarnessAdapter = {
     },
   },
   sessions: antigravitySessionAdapter,
-  workflow: {
-    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
-      const args = ["-p"];
-      if (model) {
-        args.push("--model", model);
-      }
-      return { harness: "antigravity", command: "agy", args, stdin: prompt };
-    },
-  },
 };
 
 const cursorAdapter: HarnessAdapter = {
@@ -1086,13 +1045,6 @@ const cursorAdapter: HarnessAdapter = {
     },
   },
   sessions: cursorSessionAdapter,
-  workflow: {
-    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
-      const args = ["-p", "--force", "--approve-mcps"];
-      if (model) args.push("--model", model);
-      return { harness: "cursor", command: "cursor-agent", args, stdin: prompt };
-    },
-  },
 };
 
 const opencodeAdapter: HarnessAdapter = {
@@ -1173,17 +1125,9 @@ const opencodeAdapter: HarnessAdapter = {
     },
   },
   sessions: opencodeSessionAdapter,
-  workflow: {
-    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
-      const args = ["run"];
-      if (model) args.push("--model", model);
-      return { harness: "opencode", command: "opencode", args, stdin: prompt };
-    },
-  },
 };
 
 const hermesAdapter: HarnessAdapter = {
-  execution: nativeExecution,
   id: "hermes",
   aliases: ["hermes-agent"],
   name: "Hermes",
@@ -1229,13 +1173,6 @@ const hermesAdapter: HarnessAdapter = {
     };
   },
   sessions: hermesSessionAdapter,
-  workflow: {
-    buildInvocation: ({ prompt, model }): WorkflowInvocation => {
-      const args = ["chat", "-q", prompt];
-      if (model) args.push("--model", model);
-      return { harness: "hermes", command: "hermes", args };
-    },
-  },
 };
 
 const vscodeAdapter: HarnessAdapter = {
@@ -1303,22 +1240,6 @@ export function listSessionAdapters(): Array<
   return registeredAdapters.filter(
     (a): a is HarnessAdapter & { sessions: HarnessSessionAdapter } => Boolean(a.sessions),
   );
-}
-
-export function listWorkflowAdapters(): Array<
-  HarnessAdapter & { workflow: HarnessWorkflowAdapter }
-> {
-  return registeredAdapters.filter(
-    (a): a is HarnessAdapter & { workflow: HarnessWorkflowAdapter } => Boolean(a.workflow),
-  );
-}
-
-export function getWorkflowAdapter(
-  idOrAlias: string,
-): (HarnessAdapter & { workflow: HarnessWorkflowAdapter }) | undefined {
-  const adapter = getHarnessAdapter(idOrAlias);
-  if (!adapter?.workflow) return undefined;
-  return adapter as HarnessAdapter & { workflow: HarnessWorkflowAdapter };
 }
 
 export function getHarnessAdapter(idOrAlias: string): HarnessAdapter | undefined {
@@ -1465,7 +1386,6 @@ export async function probeAllHarnesses(options: {
             label: report.label || adapter.label,
             provider: report.provider || adapter.provider,
             supportsCompaction: true,
-            supportsWorkflow: Boolean(adapter.workflow) && cliPresent,
             compactionId: adapter.compaction.compactionId,
             status: report.status,
             ready: report.status === "ready",
@@ -1490,7 +1410,6 @@ export async function probeAllHarnesses(options: {
             label: adapter.label,
             provider: adapter.provider,
             supportsCompaction: false,
-            supportsWorkflow: Boolean(adapter.workflow) && cliPresent,
             status: cli.status,
             ready: cli.status === "ready",
             models: [],
@@ -1511,7 +1430,6 @@ export async function probeAllHarnesses(options: {
           label: adapter.label,
           provider: adapter.provider,
           supportsCompaction: false,
-          supportsWorkflow: false,
           status: fallbackStatus,
           ready: fallbackStatus === "ready",
           models: [],
@@ -1528,7 +1446,6 @@ export async function probeAllHarnesses(options: {
           label: adapter.label,
           provider: adapter.provider,
           supportsCompaction: Boolean(adapter.compaction),
-          supportsWorkflow: false,
           compactionId: adapter.compaction?.compactionId,
           status: "error",
           ready: false,

@@ -185,7 +185,7 @@ test("End-to-end MCP round-trip: OpenClaw writes Friday review, Codex revises it
         title: "Friday Review",
         summary: "Completed MCP proxy and cross-OS CLI this week.",
         tags: ["review", "weekly"],
-        body: "## Highlights\n- Shipped MCP proxy\n\n## Follow-ups\n- Build workflows\n",
+        body: "## Highlights\n- Shipped MCP proxy\n\n## Follow-ups\n- Build session relay\n",
         updatedBy: "openclaw",
       },
     });

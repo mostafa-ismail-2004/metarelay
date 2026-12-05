@@ -9,7 +9,6 @@ export const TOP_LEVEL_COMMANDS = [
   "mcp",
   "memory",
   "skills",
-  "workflows",
   "relay",
   "completion",
   "help",
@@ -45,19 +44,6 @@ export const SKILLS_SUBCOMMANDS = [
   "write",
   "delete",
   "import",
-] as const;
-
-export const WORKFLOWS_SUBCOMMANDS = [
-  "list",
-  "load",
-  "write",
-  "delete",
-  "seed",
-  "schedule",
-  "unschedule",
-  "sync-schedules",
-  "run",
-  "logs",
 ] as const;
 
 export const RELAY_SUBCOMMANDS = [
@@ -143,26 +129,6 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   ],
   "skills:delete": ["--help"],
   "skills:import": ["--overwrite", "--json", "--help"],
-  "workflows:list": ["--tag", "--scheduled", "--json", "--help"],
-  "workflows:load": ["--json", "--help"],
-  "workflows:write": [
-    "--name",
-    "--title",
-    "--description",
-    "--tag",
-    "--body",
-    "--body-file",
-    "--expected-revision",
-    "--json",
-    "--help",
-  ],
-  "workflows:delete": ["--help"],
-  "workflows:seed": ["--json", "--help"],
-  "workflows:schedule": ["--cron", "--harness", "--model", "--disable", "--no-sync", "--json", "--help"],
-  "workflows:unschedule": ["--no-sync", "--help"],
-  "workflows:sync-schedules": ["--json", "--help"],
-  "workflows:run": ["--harness", "--model", "--trigger", "--dry-run", "--json", "--help"],
-  "workflows:logs": ["--run", "--limit", "--json", "--help"],
   "relay:list": ["--harness", "--limit", "--json", "--help"],
   "relay:extract": ["--raw", "--compact", "--compaction-harness", "--model", "--effort", "--keep-turns", "--json", "--help"],
   "relay:config": ["get", "set", "--keep-turns", "--json", "--help"],
@@ -174,7 +140,6 @@ export interface CompletionContext {
   getServerIds: () => Promise<string[]> | string[];
   getSkillNames?: () => Promise<string[]> | string[];
   getMemoryPaths?: () => Promise<string[]> | string[];
-  getWorkflowNames?: () => Promise<string[]> | string[];
 }
 
 function filterPrefix(candidates: readonly string[], prefix: string): string[] {
@@ -211,15 +176,12 @@ export async function completeArgs(
   if (prev === "--type") {
     return filterPrefix(["profile", "decision", "lesson", "project", "review", "note"], current);
   }
-  if (prev === "--harness" || prev === "--compaction-harness") {
-    if (beforeCurrent[0] === "relay") {
-      const choices =
-        beforeCurrent[1] === "list"
-          ? ["all", ...HARNESS_IDS, "agy"]
-          : [...NATIVE_COMPACTION_HARNESSES];
-      return filterPrefix(choices, current);
-    }
-    return filterPrefix(["auto", "codex", "claude", "openclaw", "antigravity"], current);
+  if ((prev === "--harness" || prev === "--compaction-harness") && beforeCurrent[0] === "relay") {
+    const choices =
+      beforeCurrent[1] === "list"
+        ? ["all", ...HARNESS_IDS, "agy"]
+        : [...NATIVE_COMPACTION_HARNESSES];
+    return filterPrefix(choices, current);
   }
 
   // Position 0: top-level command
@@ -245,27 +207,6 @@ export async function completeArgs(
       return filterPrefix(["codex", "claude", "openclaw", "antigravity", "agy"], current);
     }
     return filterPrefix(COMMAND_FLAGS[`relay:${sub}`] ?? ["--help"], current);
-  }
-
-  if (cmd === "workflows") {
-    if (beforeCurrent.length === 1 && !current.startsWith("-")) {
-      return filterPrefix(WORKFLOWS_SUBCOMMANDS, current);
-    }
-    const sub = beforeCurrent[1];
-    if (
-      !current.startsWith("-") &&
-      (sub === "load" ||
-        sub === "delete" ||
-        sub === "schedule" ||
-        sub === "unschedule" ||
-        sub === "run" ||
-        sub === "logs") &&
-      ctx.getWorkflowNames
-    ) {
-      const names = await ctx.getWorkflowNames();
-      return filterPrefix(names, current);
-    }
-    return filterPrefix(COMMAND_FLAGS[`workflows:${sub}`] ?? ["--help"], current);
   }
 
   if (cmd === "skills") {

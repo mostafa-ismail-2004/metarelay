@@ -46,7 +46,7 @@ export const MEMORY_TEMPLATES: Record<LongTermMemoryType, MemoryTemplateSpec> = 
   decision: {
     type: "decision",
     directory: "decisions",
-    description: "Architectural, product, or workflow decisions and their rationale.",
+    description: "Architectural, product, or process decisions and their rationale.",
     sections: ["## Context", "## Decision", "## Consequences"],
   },
   lesson: {

@@ -1,6 +1,6 @@
 # MetaRelay
 
-A lightweight, local-first workspace for people who use multiple AI agent harnesses — **Codex**, **Claude Code**, **OpenClaw**, and **Antigravity** — so you can switch agents and keep the same tools, memory, workflows, and conversation continuity.
+A lightweight, local-first workspace for people who use multiple AI agent harnesses — **Codex**, **Claude Code**, **OpenClaw**, and **Antigravity** — so you can switch agents and keep the same tools, memory, skills, and conversation continuity.
 
 ## Monorepo Architecture
 
@@ -18,10 +18,8 @@ metarelay/
 │   └── docs/          # Detailed Memory documentation
 ├── relay/             # Cross-harness native session extraction & AI compaction
 │   └── docs/          # Detailed Session Relay documentation
-├── skills/            # Native harness skill (SKILL.md + global snippet)
-│   └── docs/          # Detailed Skills documentation
-└── workflows/         # Reusable named Markdown workflows + OS cron scheduling
-    └── docs/          # Detailed Workflows documentation
+└── skills/            # Native harness skill (SKILL.md + global snippet)
+    └── docs/          # Detailed Skills documentation
 ```
 
 User-authored configuration, secrets, and runtime state live under `~/.metarelay/` so they survive repo upgrades.
@@ -52,6 +50,5 @@ When `harnesses.autoSyncOnStart` is enabled, starting MetaRelay automatically up
 - [MCP Proxy (`mcp/docs/README.md`)](./mcp/docs/README.md)
 - [Shared Memory (`memory/docs/README.md`)](./memory/docs/README.md)
 - [Native Harness Skills (`skills/docs/README.md`)](./skills/docs/README.md)
-- [Shared Workflows (`workflows/docs/README.md`)](./workflows/docs/README.md)
 - [Session Relay (`relay/docs/README.md`)](./relay/docs/README.md)
 - [Web Console (`console/docs/README.md`)](./console/docs/README.md)

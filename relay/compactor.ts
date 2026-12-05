@@ -157,7 +157,7 @@ export async function defaultRelayExecutor(
   invocation: CompactionInvocation,
   timeoutMs: number,
 ): Promise<{ exitCode: number | null; output: string }> {
-  const result = await executeHarness(invocation, "compaction", timeoutMs, getHarnessAdapter(invocation.harness)?.execution);
+  const result = await executeHarness(invocation, timeoutMs, getHarnessAdapter(invocation.harness)?.execution);
   return { exitCode: result.exitCode, output: result.output };
 }
 

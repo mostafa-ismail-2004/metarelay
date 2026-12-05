@@ -3,7 +3,6 @@ import { Icon } from "./components/Icons";
 import { MemoryView } from "./components/MemoryView";
 import { RelayView } from "./components/RelayView";
 import { SkillsView } from "./components/SkillsView";
-import { WorkflowsView } from "./components/WorkflowsView";
 import {
   metaRelayApi,
   type HealthResponse,
@@ -13,7 +12,7 @@ import {
   type ServerSummary,
 } from "./lib/api";
 
-type PageKey = "relay" | "proxy" | "memory" | "skills" | "workflows";
+type PageKey = "relay" | "proxy" | "memory" | "skills";
 type ThemePreference = "light" | "dark" | "system";
 
 const THEME_STORAGE_KEY = "metarelay.theme";
@@ -452,9 +451,7 @@ export function App() {
         ? "Memory"
         : page === "skills"
           ? "Skills"
-          : page === "workflows"
-            ? "Workflows"
-            : "Session Relay";
+          : "Session Relay";
 
   return (
     <div className="shell">
@@ -503,14 +500,6 @@ export function App() {
             >
               <Icon name="skills" />
               Skills
-            </button>
-            <button
-              type="button"
-              aria-current={page === "workflows" ? "page" : undefined}
-              onClick={() => setPage("workflows")}
-            >
-              <Icon name="flow" />
-              Workflows
             </button>
           </nav>
         </div>
@@ -589,8 +578,6 @@ export function App() {
               <MemoryView onToast={showToast} />
             ) : page === "skills" ? (
               <SkillsView onToast={showToast} />
-            ) : page === "workflows" ? (
-              <WorkflowsView onToast={showToast} hostHarnesses={hostHarnesses} />
             ) : (
             <section>
               <div className="page-heading">
