@@ -41,10 +41,6 @@ export interface McpPreset {
   docsUrl: string;
   icon: string;
   installed: boolean;
-  /** Runtime status of the installed server; absent when the preset is not installed. */
-  status?: ServerStatus;
-  /** Last connection error of the installed server, if any. */
-  statusError?: string;
 }
 
 /** How a catalog preset connects: one-click OAuth sign-in or a pasted token. */
@@ -104,43 +100,17 @@ export interface ProxiedTool {
   };
 }
 
-export type ServerStatus = "connected" | "connecting" | "needs_auth" | "error" | "disabled";
-
 export interface ServerSummary {
   config: ServerConfigView;
   runtime: {
     id: string;
-    status: ServerStatus;
+    status: "connected" | "connecting" | "needs_auth" | "error" | "disabled";
     error?: string;
     toolCount: number;
     tools: ProxiedTool[];
     hasOAuthTokens: boolean;
     lastConnectedAt?: number;
   };
-}
-
-/** Totals over every registered server, whatever page or search is shown. */
-export interface ServerListSummary {
-  servers: number;
-  connected: number;
-  tools: number;
-  attention: number;
-}
-
-export interface ServerPage {
-  servers: ServerSummary[];
-  /** Servers matching the search (all servers when there is none). */
-  total: number;
-  /** Page size asked for; null when the request was not paged. */
-  limit: number | null;
-  offset: number;
-  summary: ServerListSummary;
-}
-
-export interface ServerPageQuery {
-  q?: string;
-  limit?: number;
-  offset?: number;
 }
 
 export type LongTermMemoryType =
@@ -343,14 +313,7 @@ export const metaRelayApi = {
       `/api/mcp/presets${query ? `?q=${encodeURIComponent(query)}` : ""}`,
       { signal },
     ),
-  getServers: (query: ServerPageQuery = {}, signal?: AbortSignal) => {
-    const params = new URLSearchParams();
-    if (query.q) params.set("q", query.q);
-    if (query.limit !== undefined) params.set("limit", String(query.limit));
-    if (query.offset !== undefined) params.set("offset", String(query.offset));
-    const qs = params.toString();
-    return jsonFetch<ServerPage>(`/api/mcp/servers${qs ? `?${qs}` : ""}`, { signal });
-  },
+  getServers: () => jsonFetch<{ servers: ServerSummary[] }>("/api/mcp/servers"),
   quickConnectPreset: (presetId: string, token?: string) =>
     jsonFetch<{ server: ServerSummary }>("/api/mcp/servers", {
       method: "POST",

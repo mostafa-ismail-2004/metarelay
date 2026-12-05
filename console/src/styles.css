@@ -2092,24 +2092,3 @@ details[open] summary { margin-bottom: 12px; }
   font: 12px/1.4 var(--mono);
   color: var(--muted);
 }
-
-/* "Your servers" pagination */
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px 16px;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
-.pager-buttons {
-  display: flex;
-  gap: 8px;
-}
-
-.pager .button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}

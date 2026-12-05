@@ -100,8 +100,8 @@ All writes are atomic (`temp file → rename`) and preserve existing file permis
 | `GET /api/health` | Daemon status, active MCP endpoint, and tool/server counts. |
 | `GET /api/harnesses` | Unified live scan of host harnesses (installation/MCP sync detection, CLI auth availability, and available compaction models). |
 | `POST /api/harnesses/sync` | Trigger an immediate harness config sync. |
-| `GET /api/mcp/presets?q=` | Catalog search (case-insensitive, ranked); each preset carries `connect` (`oauth`, or `token` with label, create URL, hint, `optional`, `validatesOn`) `installed`, and the installed server's `status` / `statusError`, so catalog cards never need the paged server list. |
-| `GET /api/mcp/servers?q=&limit=&offset=` | One page of registered servers (masked config views plus live runtime status/tools), in registry order. Paging is opt-in: without `limit` every server is returned (`limit: null` in the response); with it, `limit` is 1–100 and `offset` ≥ 0, anything else is a 400. `q` filters case-insensitively on name, id, and transport. Returns `{ servers, total, limit, offset, summary }`: `total` counts the matches, `summary` (`servers`, `connected`, `tools`, `attention`) always covers every server. The console pages through it 20 at a time; `metarelay mcp list` sends no `limit` and gets everything in one request. |
+| `GET /api/mcp/presets?q=` | Catalog search (case-insensitive, ranked); each preset carries `connect` (`oauth`, or `token` with label, create URL, hint, `optional`, `validatesOn`) and `installed`. |
+| `GET /api/mcp/servers` | All registered servers with masked config views and live runtime status/tools. |
 | `POST /api/mcp/servers` | Create a server from structured form JSON, or from a preset with `{ presetId, token? }`. Token presets whose server validates at connect are probed first; a rejected token returns 400 and nothing is saved. |
 | `POST /api/mcp/servers/:id/token` | Replace the token of a server added from a token preset (verified the same way before saving). |
 | `PUT /api/mcp/servers/:id` | Update a server (blank secret fields preserve existing stored secrets). |

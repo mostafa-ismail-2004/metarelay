@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { z, ZodError } from "zod";
+import { ZodError } from "zod";
 import type { UnifiedHarnessStatus } from "../harnesses/types.js";
 import type { MetaRelayConfig } from "./config.js";
 import type { HarnessSyncResult } from "./harness-sync.js";
@@ -52,35 +52,6 @@ async function verifyPresetToken(preset: McpServerPreset, input: PresetConnectIn
       ? `${preset.name} rejected this ${label}. Check it and try again.`
       : `Could not reach ${preset.name} to verify the ${label}: ${detail}`,
   );
-}
-
-/** Largest page a paged request (one that sends `limit`) may ask for. */
-export const SERVER_PAGE_MAX_LIMIT = 100;
-
-const serverListQuerySchema = z.object({
-  q: z.string().max(200).optional(),
-  // Paging is opt-in: without `limit` every server is returned (CLI, scripts). The console pages.
-  limit: z.coerce.number().int().min(1).max(SERVER_PAGE_MAX_LIMIT).optional(),
-  offset: z.coerce.number().int().min(0).default(0),
-});
-
-/** Totals over every registered server, independent of the page or search. */
-export interface ServerListSummary {
-  servers: number;
-  connected: number;
-  tools: number;
-  /** Servers that need sign-in or failed to connect. */
-  attention: number;
-}
-
-export interface ServerListResponse {
-  servers: ServerSummaryResponse[];
-  /** Servers matching `q` (all servers when there is no query). */
-  total: number;
-  /** The page size asked for, or null when the request was not paged. */
-  limit: number | null;
-  offset: number;
-  summary: ServerListSummary;
 }
 
 function presetConnectInput(body: Record<string, unknown>): PresetConnectInput {
@@ -172,65 +143,33 @@ export function mountManagementApi(
   app.get<{ Querystring: { q?: string } }>("/api/mcp/presets", async (req) => {
     const configured = registry.getAll();
     const query = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
-    const results = [];
-    for (const preset of searchPresets(query, presets)) {
-      const { auth: _auth, ...view } = preset;
-      const server = configured.get(preset.id);
-      // Lets catalog cards show the server's state without loading the (paged) server list.
-      const snapshot = server ? await upstreams.getSnapshot(preset.id) : undefined;
-      results.push({
-        ...view,
-        connect: describePresetConnect(preset),
-        installed: Boolean(server),
-        status: server ? (snapshot?.status ?? (server.enabled ? "connecting" : "disabled")) : undefined,
-        statusError: snapshot?.error,
-      });
-    }
-    return { presets: results };
+    return {
+      presets: searchPresets(query, presets).map((preset) => {
+        const { auth: _auth, ...view } = preset;
+        return {
+          ...view,
+          connect: describePresetConnect(preset),
+          installed: configured.has(preset.id),
+        };
+      }),
+    };
   });
 
-  app.get<{ Querystring: Record<string, string | undefined> }>("/api/mcp/servers", async (req, reply) => {
-    const parsed = serverListQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      const { statusCode, error } = formatError(parsed.error);
-      return reply.status(statusCode).send({ error });
-    }
-    const { limit, offset } = parsed.data;
-    const query = parsed.data.q?.trim().toLowerCase() ?? "";
-
-    const all = [...registry.getAll().entries()];
-    const statusOf = async (id: string, enabled: boolean): Promise<UpstreamSnapshot> =>
-      (await upstreams.getSnapshot(id)) ?? {
+  app.get("/api/mcp/servers", async () => {
+    const entries = registry.getAll();
+    const items: ServerSummaryResponse[] = [];
+    for (const [id, cfg] of entries.entries()) {
+      const configView = await registry.toView(id, cfg);
+      const runtime = (await upstreams.getSnapshot(id)) ?? {
         id,
-        status: enabled ? "connecting" : "disabled",
+        status: cfg.enabled ? "connecting" : "disabled",
         toolCount: 0,
         tools: [],
         hasOAuthTokens: false,
       };
-
-    const summary: ServerListSummary = { servers: all.length, connected: 0, tools: 0, attention: 0 };
-    for (const [id, cfg] of all) {
-      const snapshot = await statusOf(id, cfg.enabled);
-      if (snapshot.status === "connected") {
-        summary.connected++;
-        summary.tools += snapshot.toolCount;
-      } else if (snapshot.status === "needs_auth" || snapshot.status === "error") {
-        summary.attention++;
-      }
+      items.push({ config: configView, runtime });
     }
-
-    const matching = query
-      ? all.filter(([id, cfg]) => `${cfg.name ?? id} ${id} ${cfg.transport}`.toLowerCase().includes(query))
-      : all;
-
-    // Full views (secret masking, tool lists) are only built for the servers returned.
-    const servers: ServerSummaryResponse[] = [];
-    const page = limit === undefined ? matching.slice(offset) : matching.slice(offset, offset + limit);
-    for (const [id, cfg] of page) {
-      servers.push({ config: await registry.toView(id, cfg), runtime: await statusOf(id, cfg.enabled) });
-    }
-    const body: ServerListResponse = { servers, total: matching.length, limit: limit ?? null, offset, summary };
-    return body;
+    return { servers: items };
   });
 
   app.post("/api/mcp/servers", async (req, reply) => {

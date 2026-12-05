@@ -9,7 +9,6 @@ import {
   type HostHarness,
   type KeyValueField,
   type McpPreset,
-  type ServerListSummary,
   type ServerSummary,
 } from "./lib/api";
 
@@ -17,10 +16,6 @@ type PageKey = "relay" | "proxy" | "memory" | "skills";
 type ThemePreference = "light" | "dark" | "system";
 
 const THEME_STORAGE_KEY = "metarelay.theme";
-
-/** Rows per page of "Your servers"; the daemon caps a page at 100. */
-const SERVER_PAGE_SIZE = 20;
-const EMPTY_SERVER_SUMMARY: ServerListSummary = { servers: 0, connected: 0, tools: 0, attention: 0 };
 
 /** "Personal access token" → "personal access token", but "API key" stays "API key". */
 function inlineLabel(label: string): string {
@@ -137,15 +132,7 @@ export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [hostHarnesses, setHostHarnesses] = useState<HostHarness[]>([]);
   const [harnessesLoading, setHarnessesLoading] = useState(true);
-  // One page of "Your servers"; search and paging run on the daemon.
   const [servers, setServers] = useState<ServerSummary[]>([]);
-  const [serverTotal, setServerTotal] = useState(0);
-  const [serverSummary, setServerSummary] = useState<ServerListSummary>(EMPTY_SERVER_SUMMARY);
-  const [serverQuery, setServerQuery] = useState("");
-  const [serverOffset, setServerOffset] = useState(0);
-  const [serversLoading, setServersLoading] = useState(true);
-  const serverListRef = useRef({ q: "", offset: 0 });
-  const serverRequest = useRef<AbortController | null>(null);
   // Known-server catalog (searched server-side)
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalog, setCatalog] = useState<McpPreset[]>([]);
@@ -159,15 +146,12 @@ export function App() {
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [tokenSaving, setTokenSaving] = useState(false);
   const catalogRequest = useRef<AbortController | null>(null);
-  const catalogQueryRef = useRef("");
   const [daemonError, setDaemonError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
   // Inspector drawer
   const [inspectServerId, setInspectServerId] = useState<string | null>(null);
-  // Kept so the drawer stays open if its server moves off the current page.
-  const [inspectSnapshot, setInspectSnapshot] = useState<ServerSummary | null>(null);
   const [toolSearch, setToolSearch] = useState("");
 
   // Add/Edit modal
@@ -212,90 +196,16 @@ export function App() {
   // Daemon health + MCP servers only. Harness detection runs live CLI probes
   // (model discovery can take ~20 s), so it is loaded separately and never
   // blocks the server list or MCP actions.
-  const loadServers = useCallback(async () => {
-    const { q, offset } = serverListRef.current;
-    serverRequest.current?.abort();
-    const controller = new AbortController();
-    serverRequest.current = controller;
-    setServersLoading(true);
-    try {
-      const res = await metaRelayApi.getServers({ q, limit: SERVER_PAGE_SIZE, offset }, controller.signal);
-      if (controller.signal.aborted) return;
-      // The page emptied (for example after a delete): step back to the new last page.
-      if (res.servers.length === 0 && offset > 0) {
-        setServerOffset(Math.max(0, Math.ceil(res.total / SERVER_PAGE_SIZE) - 1) * SERVER_PAGE_SIZE);
-        return;
-      }
-      setServers(res.servers);
-      setServerTotal(res.total);
-      setServerSummary(res.summary);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      throw err;
-    } finally {
-      if (serverRequest.current === controller) setServersLoading(false);
-    }
-  }, []);
-
-  /** Loads catalog results for a query; `quiet` refreshes without the loading spinner. */
-  const loadCatalog = useCallback(async (query: string, quiet = false) => {
-    catalogRequest.current?.abort();
-    const controller = new AbortController();
-    catalogRequest.current = controller;
-    if (!quiet) setCatalogLoading(true);
-    try {
-      const res = await metaRelayApi.getPresets(query, controller.signal);
-      setCatalog(res.presets);
-      setCatalogError(null);
-      if (!query) {
-        setPresetIcons(Object.fromEntries(res.presets.map((p) => [p.id, p.icon])));
-      }
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      setCatalogError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (catalogRequest.current === controller) setCatalogLoading(false);
-    }
-  }, []);
-
   const refreshAll = useCallback(async () => {
     try {
-      const [h] = await Promise.all([
-        metaRelayApi.getHealth(),
-        loadServers(),
-        loadCatalog(catalogQueryRef.current, true),
-      ]);
+      const [h, s] = await Promise.all([metaRelayApi.getHealth(), metaRelayApi.getServers()]);
       setHealth(h);
+      setServers(s.servers);
       setDaemonError(null);
     } catch (err) {
       setDaemonError(err instanceof Error ? err.message : String(err));
     }
-  }, [loadServers, loadCatalog]);
-
-  // Send the server search once the user pauses typing (300 ms), from the first page.
-  useEffect(() => {
-    const query = search.trim();
-    const timer = setTimeout(() => {
-      setServerQuery(query);
-      setServerOffset(0);
-    }, query ? 300 : 0);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  // Skip the first run: refreshAll already loads the first page on mount.
-  const serverListMounted = useRef(false);
-  useEffect(() => {
-    serverListRef.current = { q: serverQuery, offset: serverOffset };
-    if (!serverListMounted.current) {
-      serverListMounted.current = true;
-      return;
-    }
-    loadServers().catch((err: unknown) => {
-      setDaemonError(err instanceof Error ? err.message : String(err));
-    });
-  }, [serverQuery, serverOffset, loadServers]);
-
-  useEffect(() => () => serverRequest.current?.abort(), []);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -331,15 +241,33 @@ export function App() {
     [hostHarnesses],
   );
 
-  const connectedCount = serverSummary.connected;
-  const totalTools = serverSummary.tools;
-  const authIssueCount = serverSummary.attention;
+  const connectedCount = useMemo(
+    () => servers.filter((s) => s.runtime.status === "connected").length,
+    [servers],
+  );
+  const totalTools = useMemo(
+    () =>
+      servers
+        .filter((s) => s.runtime.status === "connected")
+        .reduce((sum, s) => sum + s.runtime.toolCount, 0),
+    [servers],
+  );
+  const authIssueCount = useMemo(
+    () => servers.filter((s) => s.runtime.status === "needs_auth" || s.runtime.status === "error").length,
+    [servers],
+  );
+
+  const filteredServers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return servers;
+    return servers.filter((s) =>
+      `${s.config.name} ${s.config.id} ${s.config.transport}`.toLowerCase().includes(q),
+    );
+  }, [servers, search]);
 
   const inspectedServer = useMemo(
-    () =>
-      servers.find((s) => s.config.id === inspectServerId) ??
-      (inspectSnapshot?.config.id === inspectServerId ? inspectSnapshot : null),
-    [servers, inspectServerId, inspectSnapshot],
+    () => servers.find((s) => s.config.id === inspectServerId) ?? null,
+    [servers, inspectServerId],
   );
 
   // Ask the backend for the closest matches once the user pauses typing (300 ms).
@@ -347,13 +275,36 @@ export function App() {
   useEffect(() => {
     const query = catalogQuery.trim();
     const timer = setTimeout(() => {
-      catalogQueryRef.current = query;
-      void loadCatalog(query);
+      catalogRequest.current?.abort();
+      const controller = new AbortController();
+      catalogRequest.current = controller;
+      setCatalogLoading(true);
+      metaRelayApi
+        .getPresets(query, controller.signal)
+        .then((res) => {
+          setCatalog(res.presets);
+          setCatalogError(null);
+          if (!query) {
+            setPresetIcons(Object.fromEntries(res.presets.map((p) => [p.id, p.icon])));
+          }
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setCatalogError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (catalogRequest.current === controller) setCatalogLoading(false);
+        });
     }, query ? 300 : 0);
     return () => clearTimeout(timer);
-  }, [catalogQuery, loadCatalog]);
+  }, [catalogQuery]);
 
   useEffect(() => () => catalogRequest.current?.abort(), []);
+
+  const serversById = useMemo(
+    () => new Map(servers.map((s) => [s.config.id, s] as const)),
+    [servers],
+  );
 
   const endpointDisplay = health?.mcpEndpoint ?? "http://127.0.0.1:3847/mcp";
 
@@ -421,13 +372,13 @@ export function App() {
   }
 
   async function handleQuickConnect(preset: McpPreset) {
-    if (preset.connect.kind === "token" && !preset.installed) {
+    if (preset.connect.kind === "token" && !serversById.has(preset.id)) {
       openTokenDialog(preset, "add");
       return;
     }
     setConnectingPresetId(preset.id);
     try {
-      if (!preset.installed) {
+      if (!serversById.has(preset.id)) {
         await metaRelayApi.quickConnectPreset(preset.id);
       }
       await refreshAll();
@@ -444,11 +395,12 @@ export function App() {
   }
 
   function renderPresetAction(preset: McpPreset) {
+    const server = serversById.get(preset.id);
     const busy = connectingPresetId === preset.id;
     if (busy) {
       return <span className="catalog-state">Connecting…</span>;
     }
-    if (!preset.installed) {
+    if (!server) {
       return (
         <button
           type="button"
@@ -461,7 +413,7 @@ export function App() {
         </button>
       );
     }
-    switch (preset.status) {
+    switch (server.runtime.status) {
       case "connected":
         return <span className="catalog-state connected">Connected</span>;
       case "needs_auth":
@@ -481,7 +433,7 @@ export function App() {
             <button
               type="button"
               className="button catalog-connect danger"
-              title={preset.statusError ?? undefined}
+              title={server.runtime.error ?? undefined}
               onClick={() => openTokenDialog(preset, "update")}
             >
               <Icon name="key" />
@@ -493,8 +445,8 @@ export function App() {
           <button
             type="button"
             className="button catalog-connect danger"
-            title={preset.statusError ?? undefined}
-            onClick={() => void handleReconnectPreset(preset)}
+            title={server.runtime.error ?? undefined}
+            onClick={() => void handleReconnect(server)}
           >
             <Icon name="reconnect" />
             Retry
@@ -598,16 +550,6 @@ export function App() {
       });
       await refreshAll();
       showToast(`${c.name} ${!c.enabled ? "enabled" : "disabled"}`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function handleReconnectPreset(preset: McpPreset) {
-    try {
-      await metaRelayApi.reconnectServer(preset.id);
-      await refreshAll();
-      showToast(`${preset.name} reconnected`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     }
@@ -887,7 +829,7 @@ export function App() {
                 <div className="registry-head">
                   <div>
                     <h2 id="registry-title">
-                      Your servers <span className="count">{serverSummary.servers}</span>
+                      Your servers <span className="count">{servers.length}</span>
                     </h2>
                     <p>Connections exposed through your unified local MCP endpoint.</p>
                   </div>
@@ -910,15 +852,15 @@ export function App() {
                   <span>Actions</span>
                 </div>
 
-                <div aria-busy={serversLoading}>
-                  {servers.length === 0 ? (
+                <div>
+                  {filteredServers.length === 0 ? (
                     <p className="empty">
                       {search
                         ? "No servers match your search."
                         : "No servers yet. Connect an app above or add a custom server."}
                     </p>
                   ) : (
-                    servers.map((s, idx) => {
+                    filteredServers.map((s, idx) => {
                       const mark = s.config.name
                         .split(/\s+/)
                         .slice(0, 2)
@@ -943,7 +885,6 @@ export function App() {
                             className="identity"
                             onClick={() => {
                               setToolSearch("");
-                              setInspectSnapshot(s);
                               setInspectServerId(s.config.id);
                             }}
                           >
@@ -993,8 +934,7 @@ export function App() {
                               className="button"
                               onClick={() => {
                                 setToolSearch("");
-                                setInspectSnapshot(s);
-                                setInspectServerId(s.config.id);
+                                  setInspectServerId(s.config.id);
                               }}
                             >
                               Inspect Tools
@@ -1040,32 +980,6 @@ export function App() {
                     })
                   )}
                 </div>
-
-                {serverTotal > SERVER_PAGE_SIZE && (
-                  <nav className="pager" aria-label="Server pages">
-                    <span className="pager-range">
-                      {serverOffset + 1}–{Math.min(serverOffset + servers.length, serverTotal)} of {serverTotal}
-                    </span>
-                    <div className="pager-buttons">
-                      <button
-                        type="button"
-                        className="button"
-                        disabled={serverOffset === 0 || serversLoading}
-                        onClick={() => setServerOffset(Math.max(0, serverOffset - SERVER_PAGE_SIZE))}
-                      >
-                        Previous
-                      </button>
-                      <button
-                        type="button"
-                        className="button"
-                        disabled={serverOffset + SERVER_PAGE_SIZE >= serverTotal || serversLoading}
-                        onClick={() => setServerOffset(serverOffset + SERVER_PAGE_SIZE)}
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </nav>
-                )}
               </section>
             </section>
           )}

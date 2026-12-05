@@ -70,7 +70,6 @@ export async function runMcpCommand(
       options: { json: { type: "boolean", default: false } },
       allowPositionals: false,
     });
-    // No `limit`: the daemon returns every server in one response (only the console pages).
     const apiRes = baseUrl
       ? await tryDaemonJson<{
           servers: Array<{
