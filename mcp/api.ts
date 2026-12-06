@@ -314,7 +314,9 @@ export function mountManagementApi(
 
       try {
         await upstreams.finishOAuth(id, url.searchParams);
-        const redirectTarget = `${config.consoleUrl}/?oauth=success&server=${encodeURIComponent(id)}`;
+        // The daemon serves the console itself, so the user always lands back on this origin.
+        // (While developing on the Vite server, the sign-in finishes on the daemon's built console.)
+        const redirectTarget = `${config.baseUrl}/?oauth=success&server=${encodeURIComponent(id)}`;
         return reply.redirect(redirectTarget);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

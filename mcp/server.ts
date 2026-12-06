@@ -82,7 +82,6 @@ export async function createMetaRelayDaemon(options?: {
   homeDir?: string;
   host?: string;
   port?: number;
-  consoleUrl?: string;
   watchRegistry?: boolean;
   serveConsole?: boolean;
   syncHarnesses?: boolean;

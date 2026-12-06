@@ -82,7 +82,9 @@ export type MockAuthorizeBehaviour =
   /** Sends the browser back to the redirect URI with error=invalid_request. */
   | "bounce-error"
   /** Shows an HTML error page (HTTP 200) about the redirect URI. */
-  | "error-page";
+  | "error-page"
+  /** The user approves at once: redirects back to the redirect URI with a code and the state. */
+  | "approve";
 
 /**
  * A protected MCP endpoint plus its OAuth authorization server, the shape real vendors
@@ -96,10 +98,12 @@ export async function startMockOAuthMcp(options: {
   url: string;
   registrations: Array<{ client_id: string; redirect_uris: string[] }>;
   authorizeRequests: URL[];
+  tokenRequests: URLSearchParams[];
   close: () => Promise<void>;
 }> {
   const registrations: Array<{ client_id: string; redirect_uris: string[] }> = [];
   const authorizeRequests: URL[] = [];
+  const tokenRequests: URLSearchParams[] = [];
   let origin = "";
 
   const json = (res: http.ServerResponse, status: number, body: unknown) => {
@@ -172,8 +176,36 @@ export async function startMockOAuthMcp(options: {
         res.end("invalid_client");
         return;
       }
+      if (behaviour === "approve") {
+        const back = new URL(redirectUri);
+        back.searchParams.set("code", "mock-code");
+        const state = url.searchParams.get("state");
+        if (state) back.searchParams.set("state", state);
+        res.writeHead(302, { location: back.toString() });
+        res.end();
+        return;
+      }
       res.writeHead(302, { location: `${origin}/login?next=consent` });
       res.end();
+      return;
+    }
+    if (url.pathname === "/token" && req.method === "POST") {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        const form = new URLSearchParams(raw);
+        tokenRequests.push(form);
+        if (form.get("grant_type") !== "authorization_code" || form.get("code") !== "mock-code") {
+          json(res, 400, { error: "invalid_grant" });
+          return;
+        }
+        json(res, 200, {
+          access_token: "mock-access-token",
+          token_type: "Bearer",
+          expires_in: 3600,
+          refresh_token: "mock-refresh-token",
+        });
+      });
       return;
     }
     res.writeHead(404);
@@ -188,6 +220,7 @@ export async function startMockOAuthMcp(options: {
     url: `${origin}/mcp`,
     registrations,
     authorizeRequests,
+    tokenRequests,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

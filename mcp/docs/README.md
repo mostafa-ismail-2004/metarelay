@@ -46,7 +46,7 @@ Codex / Claude Code / OpenClaw / Antigravity
 
 ### Config Precedence (`mcp/config.ts`)
 1. Programmatic overrides (used in tests)
-2. Environment variables (`METARELAY_HOST`, `METARELAY_PORT`, `METARELAY_CONSOLE_HOST`, `METARELAY_CONSOLE_PORT`, `METARELAY_HOME`, `METARELAY_AUTO_SYNC_HARNESSES`)
+2. Environment variables (`METARELAY_HOST`, `METARELAY_PORT`, `METARELAY_HOME`, `METARELAY_AUTO_SYNC_HARNESSES`; `METARELAY_CONSOLE_HOST` / `METARELAY_CONSOLE_PORT` are read only by the Vite dev server)
 3. User override file: `~/.metarelay/config.yml`
 4. Shipped defaults: repo root `config.yml`
 
@@ -108,7 +108,7 @@ All writes are atomic (`temp file → rename`) and preserve existing file permis
 | `DELETE /api/mcp/servers/:id` | Disconnect, remove from `servers.yaml`, and delete associated secrets. |
 | `POST /api/mcp/servers/:id/reconnect` | Reconnect and refresh discovered tools. |
 | `POST /api/mcp/servers/:id/oauth/start` | Start OAuth 2.1 PKCE flow; returns `{ authorizeUrl }`. |
-| `GET /api/mcp/servers/:id/oauth/callback` | Exchange authorization code, store tokens (`0600`), connect upstream, and redirect to console. |
+| `GET /api/mcp/servers/:id/oauth/callback` | Exchange authorization code, store tokens (`0600`), connect upstream, and redirect to the console the daemon serves (`baseUrl`, never the Vite dev server). |
 | `POST /api/mcp/servers/:id/oauth/revoke` | Clear stored OAuth tokens and disconnect. |
 
 ---

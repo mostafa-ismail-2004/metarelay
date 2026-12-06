@@ -29,6 +29,7 @@ const configFileSchema = z.object({
       port: z.number().int().min(0).max(65535).optional(),
     })
     .optional(),
+  // Read only by the Vite dev server (console/vite.config.ts); the daemon ignores it.
   console: z
     .object({
       host: z.string().min(1).optional(),
@@ -72,9 +73,6 @@ export interface MetaRelayConfig {
   host: string;
   port: number;
   baseUrl: string;
-  consoleHost: string;
-  consolePort: number;
-  consoleUrl: string;
   autoSyncHarnesses: boolean;
   relay: RelayConfig;
 }
@@ -114,9 +112,6 @@ export function resolveConfig(overrides?: {
   homeDir?: string;
   host?: string;
   port?: number;
-  consoleHost?: string;
-  consolePort?: number;
-  consoleUrl?: string;
   autoSyncHarnesses?: boolean;
 }): MetaRelayConfig {
   const repoConfigFile = path.resolve(overrides?.configFile ?? resolveRepoConfigPath());
@@ -151,31 +146,7 @@ export function resolveConfig(overrides?: {
     3847;
   const port = Number.isFinite(rawPort) && rawPort >= 0 ? rawPort : 3847;
 
-  const consoleHost =
-    overrides?.consoleHost ??
-    process.env.METARELAY_CONSOLE_HOST ??
-    userYaml.console?.host ??
-    baseYaml.console?.host ??
-    "127.0.0.1";
-
-  const envConsolePort =
-    process.env.METARELAY_CONSOLE_PORT !== undefined
-      ? Number(process.env.METARELAY_CONSOLE_PORT)
-      : undefined;
-  const consolePort =
-    overrides?.consolePort ??
-    (envConsolePort !== undefined && Number.isFinite(envConsolePort)
-      ? envConsolePort
-      : undefined) ??
-    userYaml.console?.port ??
-    baseYaml.console?.port ??
-    5173;
-
   const baseUrl = `http://${host}:${port}`;
-  const consoleUrl =
-    overrides?.consoleUrl ??
-    process.env.METARELAY_CONSOLE_URL ??
-    `http://${consoleHost}:${consolePort}`;
 
   const envAutoSync = process.env.METARELAY_AUTO_SYNC_HARNESSES;
   const autoSyncHarnesses =
@@ -213,9 +184,6 @@ export function resolveConfig(overrides?: {
     host,
     port,
     baseUrl,
-    consoleHost,
-    consolePort,
-    consoleUrl,
     autoSyncHarnesses,
     relay,
   };

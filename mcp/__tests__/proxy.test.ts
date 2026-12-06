@@ -310,17 +310,16 @@ test("config.yml loads defaults and user ~/.metarelay/config.yml overrides them"
     const defaultCfg = resolveConfig({ homeDir: home });
     assert.equal(defaultCfg.host, "127.0.0.1");
     assert.equal(defaultCfg.port, 3847);
-    assert.equal(defaultCfg.consolePort, 5173);
 
     await fs.writeFile(
       path.join(home, "config.yml"),
+      // `console` is read only by the Vite dev server; the daemon must still accept the section.
       "server:\n  port: 4999\nconsole:\n  port: 6173\n",
       "utf8",
     );
     const overridden = resolveConfig({ homeDir: home });
     assert.equal(overridden.port, 4999);
     assert.equal(overridden.baseUrl, "http://127.0.0.1:4999");
-    assert.equal(overridden.consolePort, 6173);
   } finally {
     await fs.rm(home, { recursive: true, force: true });
   }

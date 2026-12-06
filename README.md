@@ -39,7 +39,7 @@ npm run start
 
 ## Configuration
 
-Defaults live in [`config.yml`](./config.yml). Override per-user without touching tracked files by creating `~/.metarelay/config.yml` or setting `METARELAY_PORT`, `METARELAY_HOST`, `METARELAY_CONSOLE_PORT`, or `METARELAY_HOME`.
+Defaults live in [`config.yml`](./config.yml). Override per-user without touching tracked files by creating `~/.metarelay/config.yml` or setting `METARELAY_PORT`, `METARELAY_HOST`, or `METARELAY_HOME`. The daemon serves the console on its own port; `console.port` / `METARELAY_CONSOLE_PORT` only move the Vite dev server (`npm run dev:console`).
 
 When `harnesses.autoSyncOnStart` is enabled, starting MetaRelay automatically updates the `metarelay` MCP URL in all detected harnesses (Codex, Claude Code, OpenClaw, Antigravity) to match the active port.
 

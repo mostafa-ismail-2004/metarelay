@@ -6,6 +6,8 @@ server:
   host: 127.0.0.1
   port: 3847
 
+# Vite dev server only (`npm run dev:console`). The daemon serves the built console
+# itself on server.port, which is the URL users open.
 console:
   host: 127.0.0.1
   port: 5173
