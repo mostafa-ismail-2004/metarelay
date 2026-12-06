@@ -3,6 +3,7 @@ import { McpRegistry } from "../../mcp/registry.js";
 import { SecretStore } from "../../mcp/secrets.js";
 import { MemoryStore } from "../../memory/store.js";
 import { SkillStore } from "../../skills/store.js";
+import { METARELAY_VERSION } from "../../mcp/version.js";
 import { resolveVerifiedBaseUrl, type CliIo } from "../client.js";
 import {
   SUPPORTED_SHELLS,
@@ -36,6 +37,12 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 }
 
 async function dispatchCli(argv: string[], io: CliIo): Promise<number> {
+  // Before anything reads config, so it works even when config.yml is broken.
+  if (argv.length === 1 && (argv[0] === "--version" || argv[0] === "-v" || argv[0] === "version")) {
+    io.stdout(`${METARELAY_VERSION}\n`);
+    return 0;
+  }
+
   const fetchImpl = io.fetchImpl ?? fetch;
   const platformCtx = io.platformCtx ?? currentPlatformContext();
   const openBrowser =

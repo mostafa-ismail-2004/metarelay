@@ -429,3 +429,24 @@ test("CLI --help / -h / help works at root, command group, and subcommand levels
   assert.equal(await runCli(["help", "mcp", "add"], helpCmdCap.io), 0);
   assert.match(helpCmdCap.getOut(), /--preset <id>/);
 });
+
+test("metarelay --version / -v / version print the package.json version without a daemon or config", async () => {
+  const pkg = JSON.parse(await fs.readFile(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string };
+  for (const flag of ["--version", "-v", "version"]) {
+    const capture = createCaptureIo({
+      // A config file that does not exist: --version must not need one.
+      configOverrides: { configFile: path.join(os.tmpdir(), "metarelay-missing", "config.yml") },
+      fetchImpl: (async () => {
+        throw new Error("--version must not reach the daemon");
+      }) as typeof fetch,
+    });
+    assert.equal(await runCli([flag], capture.io), 0, flag);
+    assert.equal(capture.getOut(), `${pkg.version}\n`, flag);
+    assert.equal(capture.getErr(), "", flag);
+  }
+
+  const help = createCaptureIo();
+  assert.equal(await runCli(["version", "--help"], help.io), 0);
+  assert.match(help.getOut(), /Print the installed MetaRelay version/);
+  assert.deepEqual(await completeArgs(["ver"], { getServerIds: async () => [] }), ["version"]);
+});

@@ -22,6 +22,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "  skills         Manage Progressive Disclosure shared skills",
       "  relay          Extract & compact native sessions across Codex, Claude, OpenClaw, and Antigravity",
       "  completion     Print shell tab-completion script (bash|zsh|fish|powershell)",
+      "  version        Print the installed MetaRelay version (also --version / -v)",
       "  help           Show help for any command (or pass --help / -h anywhere)",
     ],
     examples: [
@@ -49,6 +50,12 @@ const HELP_TREE: Record<string, HelpEntry> = {
     usage: "metarelay status [--json]",
     summary: "Verify the running MetaRelay daemon via runtime.json and display health metrics.",
     details: ["Options:", "  --json          Output machine-readable JSON"],
+  },
+
+  version: {
+    usage: "metarelay version  (or --version / -v)",
+    summary:
+      "Print the installed MetaRelay version, read from its package.json. Works without the daemon; `metarelay status` shows the version of the running daemon.",
   },
 
   setup: {
