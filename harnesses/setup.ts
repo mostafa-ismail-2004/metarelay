@@ -138,37 +138,66 @@ async function setupMcp(adapter: HarnessAdapter, configPath: string, options: Se
 }
 
 async function setupInstructions(adapter: HarnessAdapter, snippet: string, options: SetupOptions): Promise<SetupItem> {
-  if (!adapter.globalInstructions) {
+  const target = adapter.globalInstructions;
+  if (!target) {
     return { action: "skipped", note: adapter.globalInstructionsUnsupported ?? "No global instruction file." };
   }
-  const file = adapter.globalInstructions.path(options.homeDir);
+  const file = target.path(options.homeDir);
   try {
     const current = await readIfExists(file);
-    if (options.remove) {
-      if (current === null) return { path: file, action: "absent" };
-      const { next, changed } = removeSnippet(current);
-      if (!changed) return { path: file, action: "absent" };
-      if (!options.dryRun) {
-        // A file that only ever held our block goes away with it.
-        if (next.trim()) await atomicWriteFile(file, next);
-        else await fsp.rm(file);
-      }
-      return { path: file, action: "removed" };
-    }
-    if (current === null && adapter.globalInstructions.mayCreate?.(options.homeDir) === false) {
-      return {
-        path: file,
-        action: "skipped",
-        note: "Not created: it would stop this harness from reading ~/.claude/CLAUDE.md, which already carries the snippet.",
-      };
-    }
-    const { next, changed } = upsertSnippet(current ?? "", snippet);
-    if (!changed) return { path: file, action: "unchanged" };
-    if (!options.dryRun) await atomicWriteFile(file, next);
-    return { path: file, action: current?.includes(SNIPPET_START) ? "updated" : "added" };
+    return target.ownedFile
+      ? await setupOwnedFile(file, current, target.ownedFile.render(snippet), options)
+      : await setupBlock(file, current, snippet, target, options);
   } catch (err) {
     return errorItem(err, file);
   }
+}
+
+/** A file MetaRelay owns outright (e.g. ~/.cursor/rules/metarelay.mdc). */
+async function setupOwnedFile(file: string, current: string | null, desired: string, options: SetupOptions): Promise<SetupItem> {
+  if (options.remove) {
+    if (current === null) return { path: file, action: "absent" };
+    // Only delete what we wrote: a same-named file without our markers belongs to someone else.
+    if (!current.includes(SNIPPET_START)) {
+      return { path: file, action: "skipped", note: "Left in place: it does not contain the MetaRelay snippet." };
+    }
+    if (!options.dryRun) await fsp.rm(file);
+    return { path: file, action: "removed" };
+  }
+  if (current === desired) return { path: file, action: "unchanged" };
+  if (current !== null && !current.includes(SNIPPET_START)) {
+    return { path: file, action: "error", note: "A file with this name already exists and was not written by MetaRelay." };
+  }
+  if (!options.dryRun) await atomicWriteFile(file, desired);
+  return { path: file, action: current === null ? "added" : "updated" };
+}
+
+/** The marked snippet block inside an instruction file shared with the user and other tools. */
+async function setupBlock(
+  file: string,
+  current: string | null,
+  snippet: string,
+  target: NonNullable<HarnessAdapter["globalInstructions"]>,
+  options: SetupOptions,
+): Promise<SetupItem> {
+  if (options.remove) {
+    if (current === null) return { path: file, action: "absent" };
+    const { next, changed } = removeSnippet(current);
+    if (!changed) return { path: file, action: "absent" };
+    if (!options.dryRun) {
+      // A file that only ever held our block goes away with it.
+      if (next.trim()) await atomicWriteFile(file, next);
+      else await fsp.rm(file);
+    }
+    return { path: file, action: "removed" };
+  }
+  if (current === null && target.mayCreate?.(options.homeDir) === false) {
+    return { path: file, action: "skipped", note: target.missingNote ?? "The file does not exist yet." };
+  }
+  const { next, changed } = upsertSnippet(current ?? "", snippet);
+  if (!changed) return { path: file, action: "unchanged" };
+  if (!options.dryRun) await atomicWriteFile(file, next);
+  return { path: file, action: current?.includes(SNIPPET_START) ? "updated" : "added" };
 }
 
 async function setupSkill(sourceDir: string, options: SetupOptions): Promise<SetupItem> {

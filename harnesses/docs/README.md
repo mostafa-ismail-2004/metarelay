@@ -77,13 +77,14 @@ shows the plan, `--only codex,claude` narrows it, and `--remove` undoes everythi
 | OpenClaw | `~/.openclaw/openclaw.json` `mcp.servers.metarelay` | `~/.openclaw/workspace/AGENTS.md` |
 | Antigravity | `~/.gemini/config/mcp_config.json` `mcpServers.metarelay` | `~/.gemini/GEMINI.md` (shared with Gemini CLI) |
 | OpenCode | `opencode.json` `mcp.metarelay` | `~/.config/opencode/AGENTS.md`, only if it exists or `~/.claude/CLAUDE.md` does not (creating it would hide CLAUDE.md from OpenCode) |
-| Cursor | `~/.cursor/mcp.json` `mcpServers.metarelay` | none: user rules live in Cursor Settings |
-| Hermes | `~/.hermes/config.yaml` `mcp_servers.metarelay` | none: AGENTS.md is per project, SOUL.md is persona |
+| Cursor | `~/.cursor/mcp.json` `mcpServers.metarelay` | `~/.cursor/rules/metarelay.mdc`, a whole file MetaRelay owns (`alwaysApply: true`). Cursor documents user rules only in its settings UI; this home-level rules folder is what lean-ctx relies on too, and is harmless if ignored. |
+| Hermes | `~/.hermes/config.yaml` `mcp_servers.metarelay` | `~/.hermes/SOUL.md`, the only file Hermes loads from its home every session (`HERMES.md` / `AGENTS.md` are found from the working directory up to the git root). Appended only: Hermes seeds SOUL.md on first run, and creating it would make the snippet its whole identity. |
 | VS Code | `mcp.json` `servers.metarelay` | none: user instructions live in profile storage |
 
 - The snippet (`skills/metarelay/GLOBAL_SNIPPET.md`) sits between `<!-- metarelay -->` and
   `<!-- /metarelay -->`; re-running replaces it in place and leaves the rest of the file alone.
-  Removing it deletes a file only if nothing else was in it.
+  Removing it deletes a file only if nothing else was in it. Owned files (Cursor's rule) are
+  rewritten whole and deleted on `--remove`, but never if they lack the MetaRelay markers.
 - The `metarelay` skill (`skills/metarelay/SKILL.md`) is installed once into
   `~/.metarelay/skills/metarelay/` and reaches every harness through `skill_load`.
 - Writes are atomic and keep file permissions. Only detected harnesses are touched.

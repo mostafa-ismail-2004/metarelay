@@ -966,7 +966,24 @@ const cursorAdapter: HarnessAdapter = {
     return entry?.url === mcpUrl;
   },
   mcpEntry: { format: "json", keys: ["mcpServers", "metarelay"] },
-  globalInstructionsUnsupported: "Cursor keeps user rules in its settings, not in a file; add them under Cursor Settings → Rules.",
+  // Cursor documents user rules only in its settings UI; an always-apply rule in the home-level
+  // ~/.cursor/rules/ folder is what other tools (lean-ctx) rely on, and is harmless if ignored.
+  globalInstructions: {
+    path: (homeDir) => path.join(homeDir, ".cursor", "rules", "metarelay.mdc"),
+    ownedFile: {
+      render: (snippet) =>
+        [
+          "---",
+          'description: "MetaRelay: shared memory, skills, and session relay through the metarelay MCP tools."',
+          "globs: **/*",
+          "alwaysApply: true",
+          "---",
+          "",
+          snippet,
+          "",
+        ].join("\n"),
+    },
+  },
   syncConfig: (configPath, mcpUrl) =>
     syncJsonConfig({
       id: "cursor",
@@ -1088,6 +1105,7 @@ const opencodeAdapter: HarnessAdapter = {
     path: (homeDir) => path.join(xdgConfigDir("opencode", homeDir), "AGENTS.md"),
     // OpenCode reads ~/.claude/CLAUDE.md only while its own global file is missing.
     mayCreate: (homeDir) => !fs.existsSync(path.join(homeDir, ".claude", "CLAUDE.md")),
+    missingNote: "Not created: it would stop OpenCode from reading ~/.claude/CLAUDE.md, which already carries the snippet.",
   },
   syncConfig: (configPath, mcpUrl) =>
     syncJsonConfig({
@@ -1168,7 +1186,14 @@ const hermesAdapter: HarnessAdapter = {
   checkSynced: (configPath, mcpUrl) =>
     checkYamlMcpSynced(configPath, "mcp_servers", { url: mcpUrl }),
   mcpEntry: { format: "yaml", keys: ["mcp_servers", "metarelay"] },
-  globalInstructionsUnsupported: "Hermes only loads AGENTS.md per project; its global SOUL.md is reserved for persona.",
+  // SOUL.md is the only file Hermes loads from its home on every session (HERMES.md / AGENTS.md are
+  // found from the working directory up to the git root). Hermes seeds it on first run; creating it
+  // ourselves would make the snippet Hermes's whole identity, so setup only appends to it.
+  globalInstructions: {
+    path: (homeDir) => path.join(homeDir, ".hermes", "SOUL.md"),
+    mayCreate: () => false,
+    missingNote: "Run Hermes once so it creates its default SOUL.md, then run setup again.",
+  },
   syncConfig: (configPath, mcpUrl) =>
     syncYamlMcpConfig({
       id: "hermes",

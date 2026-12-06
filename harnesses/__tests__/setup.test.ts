@@ -123,8 +123,11 @@ test("setup installs MCP entries, snippets, and the skill, is idempotent, and --
     assert.equal(h.get("codex")?.instructions.action, "added");
     assert.equal(h.get("claude")?.instructions.action, "added");
     assert.equal(h.get("cursor")?.mcp.action, "added");
-    assert.equal(h.get("cursor")?.instructions.action, "skipped");
-    assert.match(h.get("cursor")?.instructions.note ?? "", /Cursor Settings/);
+    // Cursor gets its own always-apply rule file in the home-level rules folder.
+    assert.equal(h.get("cursor")?.instructions.action, "added");
+    const cursorRule = await fs.readFile(path.join(home, ".cursor", "rules", "metarelay.mdc"), "utf8");
+    assert.match(cursorRule, /^---\n[\s\S]*alwaysApply: true\n---\n\n/);
+    assert.ok(cursorRule.endsWith(`${snippet}\n`));
     // OpenCode would stop reading ~/.claude/CLAUDE.md if we created its own global file.
     assert.equal(h.get("opencode")?.instructions.action, "skipped");
     await assert.rejects(fs.access(path.join(home, ".config", "opencode", "AGENTS.md")));
@@ -163,6 +166,7 @@ test("setup installs MCP entries, snippets, and the skill, is idempotent, and --
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(home, ".claude.json"), "utf8")), { theme: "dark", mcpServers: {} });
     assert.equal(await fs.readFile(claudeMd, "utf8"), "# Mine\n\nAlways answer briefly.\n");
     await assert.rejects(fs.access(codexMd), "a file that only held our block is deleted");
+    await assert.rejects(fs.access(path.join(home, ".cursor", "rules", "metarelay.mdc")));
     await assert.rejects(fs.access(path.join(skillsDir, "metarelay")));
 
     const removedAgain = await runSetup({ ...base, remove: true });
@@ -197,6 +201,43 @@ test("setup creates OpenCode's global file when no ~/.claude/CLAUDE.md would be 
   } finally {
     if (xdg === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = xdg;
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test("Hermes gets the block in its seeded SOUL.md, and Cursor never overwrites a rule file it did not write", async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "metarelay-setup-hc-"));
+  try {
+    const base = { homeDir: home, mcpUrl: MCP_URL, skillsDir: path.join(home, "skills") };
+    await fs.mkdir(path.join(home, ".hermes"), { recursive: true });
+    await fs.writeFile(path.join(home, ".hermes", "config.yaml"), "model: m\n");
+
+    // No SOUL.md yet: creating it would make our block Hermes's whole identity, so wait for Hermes.
+    const early = await runSetup({ ...base, only: ["hermes"] });
+    assert.equal(early.harnesses[0]?.instructions.action, "skipped");
+    assert.match(early.harnesses[0]?.instructions.note ?? "", /Run Hermes once/);
+    await assert.rejects(fs.access(path.join(home, ".hermes", "SOUL.md")));
+
+    const soul = path.join(home, ".hermes", "SOUL.md");
+    await fs.writeFile(soul, "You are Hermes, a helpful agent.\n");
+    const report = await runSetup({ ...base, only: ["hermes"] });
+    assert.equal(report.harnesses[0]?.instructions.action, "added");
+    const written = await fs.readFile(soul, "utf8");
+    assert.ok(written.startsWith("You are Hermes, a helpful agent.\n\n<!-- metarelay -->"), "identity stays first");
+    await runSetup({ ...base, only: ["hermes"], remove: true });
+    assert.equal(await fs.readFile(soul, "utf8"), "You are Hermes, a helpful agent.\n");
+
+    // A same-named Cursor rule someone else wrote is neither overwritten nor deleted.
+    const rule = path.join(home, ".cursor", "rules", "metarelay.mdc");
+    await fs.mkdir(path.dirname(rule), { recursive: true });
+    await fs.writeFile(rule, "my own rule\n");
+    const clash = await runSetup({ ...base, only: ["cursor"] });
+    assert.equal(clash.harnesses[0]?.instructions.action, "error");
+    assert.equal(setupHasErrors(clash), true);
+    const keep = await runSetup({ ...base, only: ["cursor"], remove: true });
+    assert.equal(keep.harnesses[0]?.instructions.action, "skipped");
+    assert.equal(await fs.readFile(rule, "utf8"), "my own rule\n");
+  } finally {
     await fs.rm(home, { recursive: true, force: true });
   }
 });

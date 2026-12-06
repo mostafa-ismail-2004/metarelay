@@ -172,10 +172,18 @@ export interface HarnessMcpEntryLocation {
 export interface HarnessGlobalInstructions {
   path(homeDir: string): string;
   /**
+   * Set when the whole file belongs to MetaRelay (a rules folder with one file per tool, like
+   * Cursor's): setup writes `render(snippet)` as the file and `--remove` deletes it. Without it,
+   * the snippet is a marked block inside a file the user shares with other tools.
+   */
+  ownedFile?: { render(snippet: string): string };
+  /**
    * Whether setup may create the file when it does not exist yet (default true). OpenCode uses
    * this to avoid hiding ~/.claude/CLAUDE.md, which it only reads when its own file is absent.
    */
   mayCreate?(homeDir: string): boolean;
+  /** Why setup skipped a missing file it may not create (defaults to the OpenCode explanation). */
+  missingNote?: string;
 }
 
 export interface HarnessAdapter {
