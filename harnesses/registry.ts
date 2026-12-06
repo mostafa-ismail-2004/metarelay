@@ -1,3 +1,4 @@
+import { hasMcpEntry } from "./mcp-entry.js";
 import { parseCursorModelOptions } from "./cursor-models.js";
 import { codexExecution, claudeExecution, antigravityExecution, cursorExecution, opencodeExecution } from "./execution.js";
 import { harnessErrorMessage, runHarnessProcess } from "./process.js";
@@ -38,7 +39,7 @@ import {
 const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
 const MODEL_DISCOVERY_TIMEOUT_MS = 20_000;
 
-async function atomicWriteFile(filePath: string, content: string): Promise<void> {
+export async function atomicWriteFile(filePath: string, content: string): Promise<void> {
   const dir = path.dirname(filePath);
   await fsp.mkdir(dir, { recursive: true });
   let mode: number | undefined;
@@ -547,6 +548,8 @@ const codexAdapter: HarnessAdapter = {
       return false;
     }
   },
+  mcpEntry: { format: "toml", keys: ["mcp_servers", "metarelay"] },
+  globalInstructions: { path: (homeDir) => path.join(homeDir, ".codex", "AGENTS.md") },
   syncConfig: async (configPath, mcpUrl) => {
     const detected = fs.existsSync(configPath) || fs.existsSync(path.dirname(configPath));
     if (!detected) {
@@ -665,11 +668,15 @@ const claudeAdapter: HarnessAdapter = {
         : null;
     return entry?.type === "http" && entry?.url === mcpUrl;
   },
+  mcpEntry: { format: "json", keys: ["mcpServers", "metarelay"] },
+  globalInstructions: { path: (homeDir) => path.join(homeDir, ".claude", "CLAUDE.md") },
   syncConfig: (configPath, mcpUrl) =>
     syncJsonConfig({
       id: "claude",
       name: "Claude Code",
       configPath,
+      // Same rule as detectConfig: the harness folder counts even before its config file exists.
+      detectDir: path.join(path.dirname(configPath), ".claude"),
       apply: (obj) => {
         const servers =
           obj.mcpServers && typeof obj.mcpServers === "object" && !Array.isArray(obj.mcpServers)
@@ -769,11 +776,15 @@ const openclawAdapter: HarnessAdapter = {
         : null;
     return entry?.transport === "streamable-http" && entry?.url === mcpUrl;
   },
+  mcpEntry: { format: "json", keys: ["mcp", "servers", "metarelay"] },
+  globalInstructions: { path: (homeDir) => path.join(homeDir, ".openclaw", "workspace", "AGENTS.md") },
   syncConfig: (configPath, mcpUrl) =>
     syncJsonConfig({
       id: "openclaw",
       name: "OpenClaw",
       configPath,
+      // Same rule as detectConfig: the harness folder counts even before its config file exists.
+      detectDir: path.dirname(configPath),
       apply: (obj) => {
         const mcp =
           obj.mcp && typeof obj.mcp === "object" && !Array.isArray(obj.mcp)
@@ -850,11 +861,16 @@ const antigravityAdapter: HarnessAdapter = {
         : null;
     return entry?.serverUrl === mcpUrl;
   },
+  mcpEntry: { format: "json", keys: ["mcpServers", "metarelay"] },
+  // Shared with Gemini CLI, which reads the same file.
+  globalInstructions: { path: (homeDir) => path.join(homeDir, ".gemini", "GEMINI.md") },
   syncConfig: (configPath, mcpUrl) =>
     syncJsonConfig({
       id: "antigravity",
       name: "Antigravity",
       configPath,
+      // Same rule as detectConfig: the harness folder counts even before its config file exists.
+      detectDir: path.dirname(configPath),
       apply: (obj) => {
         const servers =
           obj.mcpServers && typeof obj.mcpServers === "object" && !Array.isArray(obj.mcpServers)
@@ -949,11 +965,15 @@ const cursorAdapter: HarnessAdapter = {
     const entry = getNestedRecord(obj, ["mcpServers", "metarelay"]);
     return entry?.url === mcpUrl;
   },
+  mcpEntry: { format: "json", keys: ["mcpServers", "metarelay"] },
+  globalInstructionsUnsupported: "Cursor keeps user rules in its settings, not in a file; add them under Cursor Settings → Rules.",
   syncConfig: (configPath, mcpUrl) =>
     syncJsonConfig({
       id: "cursor",
       name: "Cursor",
       configPath,
+      // Same rule as detectConfig: the harness folder counts even before its config file exists.
+      detectDir: path.dirname(configPath),
       apply: (obj) => {
         const servers = ensureNestedRecord(obj, ["mcpServers"]);
         const prev = getNestedRecord(servers, ["metarelay"]);
@@ -1063,11 +1083,19 @@ const opencodeAdapter: HarnessAdapter = {
     const entry = getNestedRecord(obj, ["mcp", "metarelay"]);
     return entry?.type === "remote" && entry?.url === mcpUrl;
   },
+  mcpEntry: { format: "json", keys: ["mcp", "metarelay"] },
+  globalInstructions: {
+    path: (homeDir) => path.join(xdgConfigDir("opencode", homeDir), "AGENTS.md"),
+    // OpenCode reads ~/.claude/CLAUDE.md only while its own global file is missing.
+    mayCreate: (homeDir) => !fs.existsSync(path.join(homeDir, ".claude", "CLAUDE.md")),
+  },
   syncConfig: (configPath, mcpUrl) =>
     syncJsonConfig({
       id: "opencode",
       name: "OpenCode",
       configPath,
+      // Same rule as detectConfig: the harness folder counts even before its config file exists.
+      detectDir: path.dirname(configPath),
       apply: (obj) => {
         const mcp = ensureNestedRecord(obj, ["mcp"]);
         const prev = getNestedRecord(mcp, ["metarelay"]);
@@ -1139,6 +1167,8 @@ const hermesAdapter: HarnessAdapter = {
     fs.existsSync(configPath) || fs.existsSync(path.dirname(configPath)),
   checkSynced: (configPath, mcpUrl) =>
     checkYamlMcpSynced(configPath, "mcp_servers", { url: mcpUrl }),
+  mcpEntry: { format: "yaml", keys: ["mcp_servers", "metarelay"] },
+  globalInstructionsUnsupported: "Hermes only loads AGENTS.md per project; its global SOUL.md is reserved for persona.",
   syncConfig: (configPath, mcpUrl) =>
     syncYamlMcpConfig({
       id: "hermes",
@@ -1192,11 +1222,15 @@ const vscodeAdapter: HarnessAdapter = {
     const entry = getNestedRecord(obj, ["servers", "metarelay"]);
     return entry?.type === "http" && entry?.url === mcpUrl;
   },
+  mcpEntry: { format: "json", keys: ["servers", "metarelay"] },
+  globalInstructionsUnsupported: "VS Code keeps user instructions in its profile storage; add them from the Agent Customizations editor.",
   syncConfig: (configPath, mcpUrl) =>
     syncJsonConfig({
       id: "vscode",
       name: "VS Code",
       configPath,
+      // Same rule as detectConfig: the harness folder counts even before its config file exists.
+      detectDir: path.dirname(configPath),
       apply: (obj) => {
         const servers = ensureNestedRecord(obj, ["servers"]);
         const prev = getNestedRecord(servers, ["metarelay"]);
@@ -1331,6 +1365,12 @@ export async function syncAllRegisteredHarnesses(
     homeDir?: string;
     configPaths?: Partial<Record<string, string>>;
     onlyIds?: readonly string[];
+    /**
+     * Only refresh harnesses that already have a MetaRelay entry (the daemon's start-up sync).
+     * Adding entries is left to `metarelay setup` and the explicit sync action, so a harness the
+     * user removed MetaRelay from stays removed.
+     */
+    existingOnly?: boolean;
   },
 ): Promise<HarnessSyncResult[]> {
   const homeDir = options?.homeDir ?? os.homedir();
@@ -1338,8 +1378,18 @@ export async function syncAllRegisteredHarnesses(
     ? registeredAdapters.filter((a) => options.onlyIds!.includes(a.id))
     : registeredAdapters;
   return Promise.all(
-    targets.map((adapter) => {
+    targets.map(async (adapter) => {
       const configPath = options?.configPaths?.[adapter.id] ?? adapter.defaultConfigPath(homeDir);
+      if (options?.existingOnly && !(await hasMcpEntry(adapter.mcpEntry, configPath))) {
+        return {
+          id: adapter.id,
+          name: adapter.name,
+          configPath,
+          detected: adapter.detectConfig(configPath),
+          synced: false,
+          changed: false,
+        };
+      }
       return adapter.syncConfig(configPath, mcpUrl);
     }),
   );

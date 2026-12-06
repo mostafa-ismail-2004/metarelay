@@ -29,6 +29,9 @@ metarelay start [--host 127.0.0.1] [--port 3847] [--no-sync]
 # Check daemon health, endpoint, server/tool counts
 metarelay status [--json]
 
+# Connect detected harnesses: MCP entry, global MetaRelay snippet, and the metarelay skill
+metarelay setup [--only codex,claude] [--dry-run] [--remove] [--json]
+
 # Sync the active metarelay MCP URL across Codex, Claude Code, OpenClaw, and Antigravity
 metarelay sync [--json]
 

@@ -180,7 +180,8 @@ export async function createMetaRelayDaemon(options?: {
       started = true;
       await upstreams.syncAll();
       if (config.autoSyncHarnesses) {
-        lastHarnessSync = await syncAllHarnesses(`${config.baseUrl}/mcp`);
+        // Keep existing entries pointed at this port; adding them is `metarelay setup`'s job.
+        lastHarnessSync = await syncAllHarnesses(`${config.baseUrl}/mcp`, undefined, { existingOnly: true });
       }
       await writeRuntimeState(config.runtimeFile, {
         instanceId,

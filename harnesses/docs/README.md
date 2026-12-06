@@ -29,9 +29,14 @@ No automatic retry, fallback harness, or authentication attempt is performed.
 
 Compaction passes through `executeHarness` in `harnesses/execution.ts` before
 reaching the shared process runner. Each compaction adapter owns an `execution`
-policy that prepares a read-only, tool-free command and interprets its result. Policies set an
-explicit working directory; they do not create a managed workspace or persist
-global trust. Workspace provisioning and the setup script are deferred.
+policy that prepares a read-only, tool-free command and interprets its result.
+
+Every compaction runs in MetaRelay's own empty workspace,
+`~/.metarelay/.state/compaction-workspace/` (`config.compactionWorkspaceDir`, created `0700` on
+first use by `createRelayExecutor`). Trust flags (Cursor `--trust --workspace`, Antigravity
+`trustedWorkspaces`) name only that folder, per run; nothing is written into the harnesses' own
+trust settings. A policy given an invocation without a working directory refuses to run
+(`EXECUTION_POLICY`) instead of falling back to the daemon's current directory.
 
 - Codex uses supported per-run configuration, not the version-dependent `--trust`
   flag. It runs in a read-only sandbox and excludes personal config/rules.
@@ -59,3 +64,28 @@ state the effort. No Medium alias or model ID is invented for that case.
 
 Run `npm test` for real subprocess failure tests and an API integration test that
 checks daemon health and successful retries after compaction failures.
+
+## Setup (`harnesses/setup.ts`, `metarelay setup`)
+
+`metarelay setup` connects every detected harness to MetaRelay in one idempotent pass; `--dry-run`
+shows the plan, `--only codex,claude` narrows it, and `--remove` undoes everything.
+
+| Harness | MCP entry (`mcpEntry`) | Global instructions (`globalInstructions`) |
+| --- | --- | --- |
+| Codex | `~/.codex/config.toml` `[mcp_servers.metarelay]` | `~/.codex/AGENTS.md` |
+| Claude Code | `~/.claude.json` `mcpServers.metarelay` | `~/.claude/CLAUDE.md` |
+| OpenClaw | `~/.openclaw/openclaw.json` `mcp.servers.metarelay` | `~/.openclaw/workspace/AGENTS.md` |
+| Antigravity | `~/.gemini/config/mcp_config.json` `mcpServers.metarelay` | `~/.gemini/GEMINI.md` (shared with Gemini CLI) |
+| OpenCode | `opencode.json` `mcp.metarelay` | `~/.config/opencode/AGENTS.md`, only if it exists or `~/.claude/CLAUDE.md` does not (creating it would hide CLAUDE.md from OpenCode) |
+| Cursor | `~/.cursor/mcp.json` `mcpServers.metarelay` | none: user rules live in Cursor Settings |
+| Hermes | `~/.hermes/config.yaml` `mcp_servers.metarelay` | none: AGENTS.md is per project, SOUL.md is persona |
+| VS Code | `mcp.json` `servers.metarelay` | none: user instructions live in profile storage |
+
+- The snippet (`skills/metarelay/GLOBAL_SNIPPET.md`) sits between `<!-- metarelay -->` and
+  `<!-- /metarelay -->`; re-running replaces it in place and leaves the rest of the file alone.
+  Removing it deletes a file only if nothing else was in it.
+- The `metarelay` skill (`skills/metarelay/SKILL.md`) is installed once into
+  `~/.metarelay/skills/metarelay/` and reaches every harness through `skill_load`.
+- Writes are atomic and keep file permissions. Only detected harnesses are touched.
+- The daemon's start-up sync (`harnesses.autoSyncOnStart`) only refreshes entries that already
+  exist, so it keeps them on the right port without re-adding what `--remove` took out.

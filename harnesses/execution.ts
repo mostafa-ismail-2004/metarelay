@@ -24,8 +24,20 @@ function fail(result: HarnessProcessResult, message: string): HarnessProcessResu
   return { ...result, exitCode: result.exitCode === 0 ? 1 : result.exitCode, errorCode: result.errorCode ?? "HARNESS_RESULT", error, output: error };
 }
 
+/**
+ * Harness runs must name their working directory (the MetaRelay compaction workspace): trust
+ * flags are granted to it, so falling back to the daemon's own cwd would trust whatever folder
+ * the daemon happened to start in.
+ */
+function workspaceOf(invocation: HarnessProcessInvocation): string {
+  if (!invocation.cwd) {
+    throw new Error("Harness invocation has no working directory; it must run in the MetaRelay compaction workspace.");
+  }
+  return path.resolve(invocation.cwd);
+}
+
 function withArgs(invocation: HarnessProcessInvocation, flags: string[]): HarnessProcessInvocation {
-  return { ...invocation, cwd: path.resolve(invocation.cwd ?? process.cwd()), args: [...invocation.args, ...flags] };
+  return { ...invocation, cwd: workspaceOf(invocation), args: [...invocation.args, ...flags] };
 }
 
 function jsonResult(result: HarnessProcessResult): HarnessProcessResult {
@@ -53,7 +65,7 @@ const passThrough = (result: HarnessProcessResult) => result;
 
 export const codexExecution: HarnessExecutionPolicy = {
   prepare(invocation) {
-    const cwd = path.resolve(invocation.cwd ?? process.cwd());
+    const cwd = workspaceOf(invocation);
     const flags = [
       "--skip-git-repo-check", "--sandbox", "read-only", "-c", 'approval_policy="never"',
       "--ignore-user-config", "--ignore-rules", "-c", "project_doc_max_bytes=0",
@@ -78,7 +90,7 @@ export const claudeExecution: HarnessExecutionPolicy = {
 
 export const antigravityExecution: HarnessExecutionPolicy = {
   prepare(invocation) {
-    const cwd = path.resolve(invocation.cwd ?? process.cwd());
+    const cwd = workspaceOf(invocation);
     const settings = {
       trustedWorkspaces: [cwd],
       agentMode: "plan",
@@ -114,7 +126,7 @@ export const antigravityExecution: HarnessExecutionPolicy = {
 
 export const cursorExecution: HarnessExecutionPolicy = {
   prepare(invocation) {
-    const cwd = path.resolve(invocation.cwd ?? process.cwd());
+    const cwd = workspaceOf(invocation);
     return withArgs(invocation, ["--trust", "--workspace", cwd]);
   },
   interpret: passThrough,

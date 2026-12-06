@@ -36,4 +36,4 @@ metarelay skills read-file <name> <relative-path>
 metarelay skills import <source-dir> [--overwrite]
 ```
 
-*(Automated harness global-snippet setup/sync will be wired in the setup flow milestone.)*
+`metarelay setup` writes `GLOBAL_SNIPPET.md` into each harness's global instruction file and installs this skill into `~/.metarelay/skills/metarelay/` (see `harnesses/docs/README.md`).

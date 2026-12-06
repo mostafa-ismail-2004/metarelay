@@ -64,6 +64,11 @@ export interface MetaRelayConfig {
   skillsDir: string;
   serversFile: string;
   stateDir: string;
+  /**
+   * Empty folder owned by MetaRelay where harness subprocesses (AI compaction) run. Harness
+   * trust flags name this folder, never the daemon's working directory.
+   */
+  compactionWorkspaceDir: string;
   secretsFile: string;
   oauthDir: string;
   relayCacheDir: string;
@@ -175,6 +180,7 @@ export function resolveConfig(overrides?: {
     skillsDir,
     serversFile: path.join(mcpDir, "servers.yaml"),
     stateDir,
+    compactionWorkspaceDir: path.join(stateDir, "compaction-workspace"),
     secretsFile: path.join(stateDir, "secrets.json"),
     oauthDir: path.join(stateDir, "oauth"),
     relayCacheDir: path.join(stateDir, "relay-cache"),

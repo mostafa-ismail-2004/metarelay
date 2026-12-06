@@ -43,6 +43,16 @@ test("Every compaction adapter owns a read-only execution policy", () => {
   assert.ok(opencodeExecution.prepare({ ...base, args: ["run"] }).args.includes("plan"));
 });
 
+test("Execution policies refuse to run without a workspace instead of trusting the daemon's cwd", async () => {
+  const noCwd = { command: "codex", args: ["exec", "-"], stdin: "Transcript" };
+  for (const policy of [codexExecution, cursorExecution, claudeExecution, antigravityExecution, opencodeExecution]) {
+    assert.throws(() => policy.prepare(noCwd), /compaction workspace/);
+  }
+  const refused = await executeHarness({ command: process.execPath, args: ["-e", ""] }, 1_000, cursorExecution);
+  assert.equal(refused.exitCode, 1);
+  assert.equal(refused.errorCode, "EXECUTION_POLICY");
+});
+
 test("Structured results expose permission denials and nonterminal outcomes despite exit code zero", () => {
   const denied = claudeExecution.interpret(result({ result: "Partial work", permission_denials: [{ tool_name: "Bash" }] }));
   assert.equal(denied.exitCode, 1);

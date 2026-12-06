@@ -80,7 +80,7 @@ Codex / Claude Code / OpenClaw / Antigravity
 
 ## Automatic Harness Sync (`mcp/harness-sync.ts`)
 
-When `harnesses.autoSyncOnStart` is `true`, starting the daemon detects installed harnesses and updates only the `metarelay` entry to the active `http://<host>:<port>/mcp` endpoint:
+When `harnesses.autoSyncOnStart` is `true`, starting the daemon updates the `metarelay` entry of every harness that already has one to the active `http://<host>:<port>/mcp` endpoint. It does not add new entries: `metarelay setup` (or `metarelay sync` / the console's sync action) does that, so a harness MetaRelay was removed from stays removed.
 
 | Harness | Config File | Managed Entry |
 | --- | --- | --- |

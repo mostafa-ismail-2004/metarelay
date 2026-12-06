@@ -161,6 +161,23 @@ export interface HarnessExecutionPolicy {
   interpret(result: HarnessProcessResult): HarnessProcessResult;
 }
 
+/** Where a harness config keeps MetaRelay's MCP server entry, e.g. JSON `mcpServers.metarelay`. */
+export interface HarnessMcpEntryLocation {
+  format: "json" | "yaml" | "toml";
+  /** Key path ending at the entry itself (last key is always "metarelay"). */
+  keys: readonly string[];
+}
+
+/** The harness's always-on, user-level instruction file, where the MetaRelay snippet goes. */
+export interface HarnessGlobalInstructions {
+  path(homeDir: string): string;
+  /**
+   * Whether setup may create the file when it does not exist yet (default true). OpenCode uses
+   * this to avoid hiding ~/.claude/CLAUDE.md, which it only reads when its own file is absent.
+   */
+  mayCreate?(homeDir: string): boolean;
+}
+
 export interface HarnessAdapter {
   id: string;
   aliases?: readonly string[];
@@ -172,6 +189,11 @@ export interface HarnessAdapter {
   detectConfig(configPath: string): boolean;
   checkSynced(configPath: string, mcpUrl: string): Promise<boolean>;
   syncConfig(configPath: string, mcpUrl: string): Promise<HarnessSyncResult>;
+  mcpEntry: HarnessMcpEntryLocation;
+  /** Absent when the harness has no file-based global instructions (setup reports why). */
+  globalInstructions?: HarnessGlobalInstructions;
+  /** Why the snippet cannot be installed, for harnesses without `globalInstructions`. */
+  globalInstructionsUnsupported?: string;
   probeCli?(ctx: HarnessProbeContext): Promise<{
     status: HarnessHealthStatus;
     reason?: string;

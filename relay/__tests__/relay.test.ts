@@ -15,7 +15,8 @@ import {
   RawContextTooLargeError,
   RelayService,
   buildCompactionInvocation,
-  defaultRelayExecutor,
+  CompactionHarnessRequiredError,
+  createRelayExecutor,
   renderRawRelay,
 } from "../compactor.js";
 import { RelayHandoffStore, formatHandoffPrompt } from "../handoffs.js";
@@ -148,7 +149,8 @@ test("Compaction survives a CLI closing stdin early and preserves both diagnosti
       'process.stderr.write("Unsupported CLI option\\n");',
       'setTimeout(() => process.exit(2), 30);',
     ].join("\n"));
-    const result = await defaultRelayExecutor({
+    const runInWorkspace = createRelayExecutor(path.join(tmp, "workspace"));
+    const result = await runInWorkspace({
       harness: "cursor",
       command: process.execPath,
       args: [script],
@@ -164,10 +166,20 @@ test("Compaction survives a CLI closing stdin early and preserves both diagnosti
       'process.stderr.write("startup warning\\n");',
       'process.stdout.write(input);',
     ].join("\n"));
-    const success = await defaultRelayExecutor({
+    const success = await runInWorkspace({
       harness: "cursor", command: process.execPath, args: [script], stdin: "Summary",
     }, 5_000);
     assert.deepEqual(success, { exitCode: 0, output: "Summary" });
+
+    // The harness runs in the managed workspace and is trusted there, never in the daemon's cwd.
+    await fs.writeFile(script, 'process.stdout.write(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));');
+    const workspace = path.join(tmp, "workspace");
+    const seen = JSON.parse((await runInWorkspace({
+      harness: "cursor", command: process.execPath, args: [script], cwd: process.cwd(),
+    }, 5_000)).output) as { cwd: string; args: string[] };
+    assert.equal(await fs.realpath(seen.cwd), await fs.realpath(workspace));
+    assert.deepEqual(seen.args.slice(-3), ["--trust", "--workspace", workspace]);
+    assert.notEqual(seen.cwd, process.cwd());
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
@@ -659,15 +671,31 @@ test("End-to-end /mcp & REST relay lifecycle: list sessions, persist kept turns,
     });
     assert.equal(putCfg.status, 200);
 
-    // With no mode given, extraction defaults to raw
-    const rawDefault = await client.callTool({
+    // relay_extract is compacted-only: no raw/mode input, and no harness means "pick a ready one".
+    const extractTool = listRes.tools.find((t) => t.name === "relay_extract");
+    assert.equal((extractTool?.inputSchema.properties as Record<string, unknown>).mode, undefined);
+    const noHarness = await client.callTool({
       name: "relay_extract",
       arguments: { harness: "codex" },
     });
-    const rawPayload = JSON.parse((rawDefault.content[0] as { text: string }).text) as { mode: string };
-    assert.equal(rawPayload.mode, "raw");
+    assert.equal(noHarness.isError, true);
+    const noHarnessPayload = JSON.parse((noHarness.content[0] as { text: string }).text) as {
+      code: string;
+      readyHarnesses: Array<{ id: string }>;
+    };
+    assert.equal(noHarnessPayload.code, "COMPACTION_HARNESS_REQUIRED");
+    assert.deepEqual(
+      noHarnessPayload.readyHarnesses.map((h) => h.id).sort(),
+      ["agy", "claude", "codex", "cursor", "opencode"],
+    );
 
-    // An explicit compactionHarness without a mode implies compact
+    // An agent that still sends mode: "raw" gets compacted context anyway.
+    const ignoredRaw = await client.callTool({
+      name: "relay_extract",
+      arguments: { harness: "codex", mode: "raw", compactionHarness: "claude" },
+    });
+    assert.equal(JSON.parse((ignoredRaw.content[0] as { text: string }).text).mode, "compact");
+
     const extractRes = await client.callTool({
       name: "relay_extract",
       arguments: { harness: "codex", compactionHarness: "claude" },
@@ -759,7 +787,10 @@ test("HarnessHealthTracker checks auth availability, rejects unauthenticated har
         mode: "compact",
         keepRecentTurns: 2,
       }),
-    /requires selecting an explicit ready native harness/i,
+    (err: unknown) =>
+      err instanceof CompactionHarnessRequiredError &&
+      err.code === "COMPACTION_HARNESS_REQUIRED" &&
+      /Choose a compaction harness/.test(err.message),
   );
 
   // Selecting an unauthenticated harness fails immediately with status + fix hint
@@ -896,36 +927,13 @@ test("Oversize raw session (>200k chars) blocks handoff with ready harnesses, al
     assert.match(preview.content, /Turn 0:/);
     assert.match(preview.content, /Turn 21:/);
 
-    // 3. MCP call returns structured RAW_CONTEXT_TOO_LARGE + readyHarnesses, then compacting succeeds
+    // 3. Over MCP the oversize session is always compacted, so the raw cap never applies.
     await client.connect(transport);
-    const mcpErrRes = await client.callTool({
-      name: "relay_extract",
-      arguments: {
-        harness: "claude",
-        sessionId: "claude-big-001",
-        mode: "raw",
-      },
-    });
-    assert.equal(mcpErrRes.isError, true);
-    const errPayload = JSON.parse(
-      (mcpErrRes.content[0] as { text: string }).text,
-    ) as {
-      code: string;
-      charCount: number;
-      maxRawChars: number;
-      readyHarnesses: Array<{ id: string }>;
-    };
-    assert.equal(errPayload.code, "RAW_CONTEXT_TOO_LARGE");
-    assert.equal(errPayload.maxRawChars, MAX_RAW_RELAY_CHARS);
-    assert.ok(errPayload.charCount > MAX_RAW_RELAY_CHARS);
-    assert.ok(errPayload.readyHarnesses.some((h) => h.id === "codex"));
-
     const compacted = await client.callTool({
       name: "relay_extract",
       arguments: {
         harness: "claude",
         sessionId: "claude-big-001",
-        mode: "compact",
         compactionHarness: "codex",
       },
     });

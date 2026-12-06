@@ -21,6 +21,7 @@ import { runStartCommand, runStatusCommand, runSyncCommand } from "./daemon.js";
 import { runMcpCommand } from "./mcp.js";
 import { runMemoryCommand } from "./memory.js";
 import { runRelayCommand } from "./relay.js";
+import { runSetupCommand } from "./setup.js";
 import { runSkillsCommand } from "./skills.js";
 
 export { resolveVerifiedBaseUrl, type CliIo } from "../client.js";
@@ -127,6 +128,8 @@ async function dispatchCli(argv: string[], io: CliIo): Promise<number> {
       return runStatusCommand(rest, { config, fetchImpl, io });
     case "sync":
       return runSyncCommand(rest, { config, fetchImpl, io });
+    case "setup":
+      return runSetupCommand(rest, { config, homeDir: platformCtx.homeDir, io });
     case "mcp": {
       const baseUrl = await resolveVerifiedBaseUrl(config, fetchImpl);
       return runMcpCommand(rest, { config, baseUrl, fetchImpl, openBrowser, io });

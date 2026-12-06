@@ -3,10 +3,9 @@ import {
   RELAY_COMPACTION_HARNESSES,
   type MetaRelayConfig,
   type RelayCompactionHarness,
-  type RelayMode,
 } from "../../mcp/config.js";
 import {
-  RawContextTooLargeError,
+  CompactionHarnessRequiredError,
   RelayService,
   THINKING_EFFORT_ORDER,
 } from "../../relay/compactor.js";
@@ -80,8 +79,6 @@ export async function runRelayCommand(
     const parsed = parseArgs({
       args: rest,
       options: {
-        raw: { type: "boolean", default: false },
-        compact: { type: "boolean", default: false },
         "compaction-harness": { type: "string" },
         model: { type: "string" },
         effort: { type: "string" },
@@ -91,26 +88,16 @@ export async function runRelayCommand(
       allowPositionals: true,
     });
 
-    if (parsed.values.raw && parsed.values.compact) {
-      io.stderr("Pass only one of --raw or --compact.\n");
-      return 1;
-    }
     const rawHarness = parsed.positionals[0];
     if (!rawHarness) {
       io.stderr(
-        `Usage: metarelay relay extract <${RELAY_HARNESSES.join("|")}> [sessionId] [--raw | --compact] [--json]\n`,
+        `Usage: metarelay relay extract <${RELAY_HARNESSES.join("|")}> [sessionId] --compaction-harness <${RELAY_COMPACTION_HARNESSES.join("|")}> [--model <id>] [--effort <level>] [--json]\n`,
       );
       return 1;
     }
 
     const harness = normalizeRelayHarness(rawHarness);
     const sessionId = parsed.positionals[1];
-    const mode: RelayMode | undefined = parsed.values.raw
-      ? "raw"
-      : parsed.values.compact
-        ? "compact"
-        : undefined;
-
     const compactionHarness = parsed.values["compaction-harness"] as
       | RelayCompactionHarness
       | undefined;
@@ -136,7 +123,7 @@ export async function runRelayCommand(
       const result = await service.extract({
         harness,
         sessionId,
-        mode,
+        mode: "compact",
         compactionHarness,
         compactionModel: parsed.values.model,
         compactionEffort: effortRaw,
@@ -152,33 +139,21 @@ export async function runRelayCommand(
       io.stdout(result.content + "\n");
       return 0;
     } catch (err) {
-      if (err instanceof RawContextTooLargeError) {
+      if (err instanceof CompactionHarnessRequiredError) {
         if (parsed.values.json) {
           io.stdout(
-            JSON.stringify(
-              {
-                code: err.code,
-                error: err.message,
-                charCount: err.charCount,
-                tokenCount: err.tokenCount,
-                tokenCountExact: err.tokenCountExact,
-                maxRawChars: err.maxRawChars,
-                readyHarnesses: err.readyHarnesses,
-              },
-              null,
-              2,
-            ) + "\n",
+            JSON.stringify({ code: err.code, error: err.message, readyHarnesses: err.readyHarnesses }, null, 2) + "\n",
           );
           return 1;
         }
-        const tokenLabel = `${err.tokenCountExact ? "" : "~"}${err.tokenCount.toLocaleString()} tokens`;
-        const readyIds =
-          err.readyHarnesses.map((h) => h.id).join(", ") || "none";
-        const exampleId = err.readyHarnesses[0]?.id ?? `<${RELAY_COMPACTION_HARNESSES.join("|")}>`;
+        const readyIds = err.readyHarnesses.map((h) => h.id).join(", ");
+        if (!readyIds) {
+          io.stderr(`${err.message}\n`);
+          return 1;
+        }
         io.stderr(
-          `Session is ${err.charCount.toLocaleString()} chars (${tokenLabel}), exceeding the ${err.maxRawChars.toLocaleString()}-char raw handoff limit.\n` +
-            `Compact it first using an available harness (${readyIds}):\n` +
-            `  metarelay relay extract ${harness}${sessionId ? ` ${sessionId}` : ""} --compact --compaction-harness ${exampleId}\n`,
+          `Choose a compaction harness (ready: ${readyIds}):\n` +
+            `  metarelay relay extract ${harness}${sessionId ? ` ${sessionId}` : ""} --compaction-harness ${err.readyHarnesses[0]!.id}\n`,
         );
         return 1;
       }

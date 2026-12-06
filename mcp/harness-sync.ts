@@ -63,14 +63,16 @@ const LEGACY_FOUR_IDS = ["codex", "claude", "openclaw", "antigravity"] as const;
 export async function syncAllHarnesses(
   mcpUrl: string,
   paths?: HarnessPaths,
+  options?: { existingOnly?: boolean },
 ): Promise<HarnessSyncResult[]> {
   if (paths) {
     return syncAllRegisteredHarnesses(mcpUrl, {
       configPaths: toConfigOverrides(paths),
       onlyIds: LEGACY_FOUR_IDS,
+      existingOnly: options?.existingOnly,
     });
   }
-  return syncAllRegisteredHarnesses(mcpUrl);
+  return syncAllRegisteredHarnesses(mcpUrl, { existingOnly: options?.existingOnly });
 }
 
 /**

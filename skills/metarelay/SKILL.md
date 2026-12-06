@@ -82,7 +82,7 @@ Use Session Relay whenever continuing work started in another harness (Codex, Cl
 1. **Pulling a Staged Handoff (`relay_pull`)**:
    - When the user pastes a handoff prompt containing an ID (e.g. `hr_a1b2c3d4`), call `relay_pull(handoffId)` immediately to load the prepared context and workspace metadata (`title`, `cwd`, `content`).
 2. **Pulling Directly From Another Harness (`relay_list_sessions` + `relay_extract`)**:
-   - Call `relay_list_sessions(harness?, limit?)` to find the target session, then call `relay_extract(harness, sessionId?)`.
-3. **Oversize Raw Transcripts (`RAW_CONTEXT_TOO_LARGE`)**:
-   - MetaRelay never silently drops turns in raw mode and caps raw harness handoffs at 200,000 characters.
-   - If `relay_extract` returns `code: "RAW_CONTEXT_TOO_LARGE"`, inspect `readyHarnesses` in the error payload — pick a healthy harness/model or ask the user which one to compact with, then re-call `relay_extract` with `mode: "compact"`, `compactionHarness`, optional `compactionModel`, and `compactionEffort` (defaults to `"medium"`).
+   - Call `relay_list_sessions(harness?, limit?)` to find the target session, then call `relay_extract(harness, sessionId?, compactionHarness, compactionModel?, compactionEffort?)`.
+   - `relay_extract` always returns an AI-compacted handoff: the compaction harness summarizes older turns and the most recent turns stay verbatim. `compactionEffort` defaults to `"medium"`.
+3. **Choosing a Compaction Harness (`COMPACTION_HARNESS_REQUIRED`)**:
+   - If you don't know which harness to compact with, call `relay_extract` without `compactionHarness`: it returns `code: "COMPACTION_HARNESS_REQUIRED"` with `readyHarnesses` (id, label, models). Pick one, or ask the user which to use, and call again with `compactionHarness`.

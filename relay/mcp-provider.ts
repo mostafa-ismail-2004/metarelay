@@ -1,8 +1,8 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
-import { RELAY_COMPACTION_HARNESSES, RELAY_MODES, type RelayCompactionHarness, type RelayMode } from "../mcp/config.js";
+import { RELAY_COMPACTION_HARNESSES, type RelayCompactionHarness } from "../mcp/config.js";
 import type { BuiltInToolProvider } from "../mcp/proxy-server.js";
 import {
-  RawContextTooLargeError,
+  CompactionHarnessRequiredError,
   THINKING_EFFORT_ORDER,
   type RelayService,
 } from "./compactor.js";
@@ -31,7 +31,7 @@ const RELAY_TOOLS: Tool[] = [
   {
     name: "relay_extract",
     description:
-      "Extract conversation context from a native Codex, Claude Code, OpenClaw, or Antigravity session. Defaults to 'raw' (verbatim); passing `compactionHarness` without `mode` implies 'compact'.",
+      "Extract an AI-compacted handoff from a native Codex, Claude Code, OpenClaw, or Antigravity session: a ready native harness summarizes the older turns and the most recent turns are kept verbatim. Pass `compactionHarness`; if it is omitted, the error lists the ready harnesses to choose from (or ask the user).",
     inputSchema: {
       type: "object",
       properties: {
@@ -44,15 +44,10 @@ const RELAY_TOOLS: Tool[] = [
           type: "string",
           description: "Optional session ID or substring. Defaults to the most recent active session.",
         },
-        mode: {
-          type: "string",
-          enum: [...RELAY_MODES],
-          description: "'raw' (verbatim) or 'compact' (AI-compacted brief + recent turns). Defaults to 'raw', or 'compact' when compactionHarness is given.",
-        },
         compactionHarness: {
           type: "string",
           enum: [...RELAY_COMPACTION_HARNESSES],
-          description: "Ready native-provider harness to perform AI compaction when mode is 'compact'.",
+          description: "Ready native-provider harness that performs the AI compaction.",
         },
         compactionModel: {
           type: "string",
@@ -98,7 +93,7 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
     listTools: () => RELAY_TOOLS,
     canHandle: (toolName) => TOOL_NAMES.has(toolName),
     getInstructions: () => {
-      return `Session Relay ready. Use relay_pull(handoffId) to load a staged handoff, or relay_list_sessions + relay_extract(harness, sessionId?, mode?, compactionHarness?) to pull directly from Codex, Claude Code, OpenClaw, or Antigravity.`;
+      return `Session Relay ready. Use relay_pull(handoffId) to load a staged handoff, or relay_list_sessions + relay_extract(harness, sessionId?, compactionHarness) to pull a compacted handoff directly from Codex, Claude Code, OpenClaw, or Antigravity.`;
     },
     callTool: async (name, rawArgs) => {
       const args = rawArgs ?? {};
@@ -118,10 +113,7 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
           const result = await service.extract({
             harness,
             sessionId: typeof args.sessionId === "string" ? args.sessionId : undefined,
-            mode:
-              args.mode === "raw" || args.mode === "compact"
-                ? (args.mode as RelayMode)
-                : undefined,
+            mode: "compact",
             compactionHarness:
               typeof args.compactionHarness === "string"
                 ? (args.compactionHarness as RelayCompactionHarness)
@@ -151,17 +143,9 @@ export function createRelayMcpProvider(service: RelayService): BuiltInToolProvid
 
         return jsonResult({ error: `Unknown relay tool: ${name}` }, true);
       } catch (err) {
-        if (err instanceof RawContextTooLargeError) {
+        if (err instanceof CompactionHarnessRequiredError) {
           return jsonResult(
-            {
-              code: err.code,
-              error: err.message,
-              charCount: err.charCount,
-              tokenCount: err.tokenCount,
-              tokenCountExact: err.tokenCountExact,
-              maxRawChars: err.maxRawChars,
-              readyHarnesses: err.readyHarnesses,
-            },
+            { code: err.code, error: err.message, readyHarnesses: err.readyHarnesses },
             true,
           );
         }

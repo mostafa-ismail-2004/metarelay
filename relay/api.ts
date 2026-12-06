@@ -5,7 +5,7 @@ import {
   type RelayCompactionHarness,
   type RelayMode,
 } from "../mcp/config.js";
-import { RawContextTooLargeError, type RelayService } from "./compactor.js";
+import { CompactionHarnessRequiredError, RawContextTooLargeError, type RelayService } from "./compactor.js";
 import { normalizeRelayHarness } from "./extractors.js";
 import { formatHandoffPrompt } from "./handoffs.js";
 import { THINKING_EFFORT_ORDER } from "./health.js";
@@ -23,6 +23,12 @@ function handleRelayError(err: unknown): { status: number; body: Record<string, 
         maxRawChars: err.maxRawChars,
         readyHarnesses: err.readyHarnesses,
       },
+    };
+  }
+  if (err instanceof CompactionHarnessRequiredError) {
+    return {
+      status: 400,
+      body: { code: err.code, error: err.message, readyHarnesses: err.readyHarnesses },
     };
   }
   if (err instanceof ZodError) {

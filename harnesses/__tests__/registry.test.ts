@@ -177,6 +177,7 @@ test("registerHarnessAdapter extends scan, compaction, and normalization horizon
     defaultConfigPath: () => customConfig,
     detectConfig: (p) => Boolean(p),
     checkSynced: async () => true,
+    mcpEntry: { format: "json", keys: ["mcpServers", "metarelay"] },
     syncConfig: async (configPath) => ({
       id: "custom-cli",
       name: "Custom CLI",

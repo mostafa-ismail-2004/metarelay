@@ -64,6 +64,23 @@ export interface ReadyCompactionHarnessInfo {
   models: string[];
 }
 
+/** Thrown when a compacted extraction names no compaction harness; lists the ready ones to pick. */
+export class CompactionHarnessRequiredError extends Error {
+  readonly code = "COMPACTION_HARNESS_REQUIRED";
+  readonly readyHarnesses: ReadyCompactionHarnessInfo[];
+
+  constructor(readyHarnesses: ReadyCompactionHarnessInfo[]) {
+    const ids = readyHarnesses.map((h) => `"${h.id}"`).join(", ");
+    super(
+      readyHarnesses.length > 0
+        ? `Choose a compaction harness to summarize the session: pass compactionHarness as one of the ready harnesses (${ids}), or ask the user which to use.`
+        : `No compaction harness is ready. Install and sign in to one of: ${NATIVE_COMPACTION_HARNESSES.join(", ")}.`,
+    );
+    this.name = "CompactionHarnessRequiredError";
+    this.readyHarnesses = readyHarnesses;
+  }
+}
+
 export class RawContextTooLargeError extends Error {
   readonly code = "RAW_CONTEXT_TOO_LARGE";
   readonly charCount: number;
@@ -153,12 +170,21 @@ export function buildCompactionInvocation(params: {
   });
 }
 
-export async function defaultRelayExecutor(
-  invocation: CompactionInvocation,
-  timeoutMs: number,
-): Promise<{ exitCode: number | null; output: string }> {
-  const result = await executeHarness(invocation, timeoutMs, getHarnessAdapter(invocation.harness)?.execution);
-  return { exitCode: result.exitCode, output: result.output };
+/**
+ * Runs compaction harnesses inside `workspaceDir`, an empty folder MetaRelay owns. The harness
+ * execution policies grant their trust flags to that folder only.
+ */
+export function createRelayExecutor(workspaceDir: string): RelayExecutor {
+  const cwd = path.resolve(workspaceDir);
+  return async (invocation, timeoutMs) => {
+    await fsp.mkdir(cwd, { recursive: true, mode: 0o700 });
+    const result = await executeHarness(
+      { ...invocation, cwd },
+      timeoutMs,
+      getHarnessAdapter(invocation.harness)?.execution,
+    );
+    return { exitCode: result.exitCode, output: result.output };
+  };
 }
 
 function buildCompactionPrompt(session: RelaySessionSummary, olderTurns: RelayTurn[]): string {
@@ -205,7 +231,7 @@ export class RelayService {
   }) {
     this.config = options.config;
     this.roots = options.roots;
-    this.executor = options.executor ?? defaultRelayExecutor;
+    this.executor = options.executor ?? createRelayExecutor(options.config.compactionWorkspaceDir);
     this.health =
       options.health ??
       new HarnessHealthTracker({
@@ -246,6 +272,14 @@ export class RelayService {
       limit: opts?.limit,
       roots: this.roots,
     });
+  }
+
+  /** Native harnesses that can run an AI compaction right now. */
+  async readyCompactionHarnesses(): Promise<ReadyCompactionHarnessInfo[]> {
+    const reports = await this.health.probeAll();
+    return reports
+      .filter((r) => r.status === "ready")
+      .map((r) => ({ id: r.id, label: r.label, provider: r.provider, models: r.models }));
   }
 
   async extract(opts: {
@@ -309,9 +343,7 @@ export class RelayService {
 
     const chosenHarness = opts.compactionHarness;
     if (!chosenHarness) {
-      throw new Error(
-        `Compact mode requires selecting an explicit ready native harness (${NATIVE_COMPACTION_HARNESSES.map((h) => `"${h}"`).join(", ")}).`,
-      );
+      throw new CompactionHarnessRequiredError(await this.readyCompactionHarnesses());
     }
 
     const keepRecent = Math.max(

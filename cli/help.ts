@@ -15,6 +15,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "Commands:",
       "  start          Start the MetaRelay daemon (Console + /mcp + harness sync)",
       "  status         Check daemon health, endpoint, and proxied servers",
+      "  setup          Connect detected harnesses: MCP entry, global snippet, and the metarelay skill",
       "  sync           Sync the metarelay MCP URL into detected harnesses",
       "  mcp            Manage upstream MCP servers, presets, and OAuth",
       "  memory         Manage 2-tier shared Markdown memory (short-term + long-term)",
@@ -24,6 +25,7 @@ const HELP_TREE: Record<string, HelpEntry> = {
       "  help           Show help for any command (or pass --help / -h anywhere)",
     ],
     examples: [
+      "metarelay setup",
       "metarelay start",
       "metarelay mcp --help",
       "metarelay memory write --help",
@@ -47,6 +49,24 @@ const HELP_TREE: Record<string, HelpEntry> = {
     usage: "metarelay status [--json]",
     summary: "Verify the running MetaRelay daemon via runtime.json and display health metrics.",
     details: ["Options:", "  --json          Output machine-readable JSON"],
+  },
+
+  setup: {
+    usage: "metarelay setup [--only <harness,...>] [--dry-run] [--remove] [--json]",
+    summary:
+      "Connect every detected harness to MetaRelay: add the metarelay MCP entry, write the MetaRelay snippet into its global instruction file, and install the metarelay skill. Safe to re-run; --remove undoes all three.",
+    details: [
+      "Options:",
+      "  --only <ids>    Limit to some harnesses (comma-separated or repeated), e.g. --only codex,claude",
+      "  --dry-run       Show what would change without writing anything",
+      "  --remove        Take the MCP entry, snippet, and skill back out",
+      "  --json          Output machine-readable JSON",
+      "",
+      "The snippet sits between <!-- metarelay --> markers, so re-running replaces it in place and",
+      "the rest of each file is left untouched. Cursor, Hermes, and VS Code have no global",
+      "instruction file, so they only get the MCP entry.",
+    ],
+    examples: ["metarelay setup --dry-run", "metarelay setup", "metarelay setup --only codex,claude", "metarelay setup --remove"],
   },
 
   sync: {
@@ -258,14 +278,14 @@ const HELP_TREE: Record<string, HelpEntry> = {
     details: [
       "Subcommands:",
       "  list                      List recent native sessions across local harnesses",
-      "  extract <harness> [id]    Extract verbatim or AI-compacted context from a session",
+      "  extract <harness> [id]    Extract an AI-compacted handoff from a session",
       "  config [get|set]          View or save the AI compaction kept-turns setting in ~/.metarelay/config.yml",
       `  harnesses                 Probe native-provider CLIs (${NATIVE_COMPACTION_HARNESSES.join(", ")}) for auth status`,
     ],
     examples: [
       "metarelay relay list",
       "metarelay relay harnesses",
-      "metarelay relay extract codex --compact --compaction-harness claude",
+      "metarelay relay extract codex --compaction-harness claude",
       "metarelay relay config set --keep-turns 6",
     ],
   },
@@ -280,9 +300,9 @@ const HELP_TREE: Record<string, HelpEntry> = {
   },
   "relay:extract": {
     usage:
-      "metarelay relay extract <harness> [sessionId] [--raw | --compact] [--compaction-harness <h>] [--model <id>] [--effort <none|minimal|low|default|medium|high|xhigh|max>] [--keep-turns <n>] [--json]",
+      "metarelay relay extract <harness> [sessionId] --compaction-harness <h> [--model <id>] [--effort <none|minimal|low|default|medium|high|xhigh|max>] [--keep-turns <n>] [--json]",
     summary:
-      "Extract conversation context from a native session. Defaults to --raw; --compaction-harness implies --compact (effort defaults to medium).",
+      "Extract an AI-compacted handoff from a native session: the compaction harness summarizes older turns and the most recent turns stay verbatim (effort defaults to medium). Without --compaction-harness it lists the ready ones.",
   },
   "relay:config": {
     usage:

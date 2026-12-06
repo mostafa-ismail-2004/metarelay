@@ -5,6 +5,7 @@ import type { SupportedShell } from "./platform.js";
 export const TOP_LEVEL_COMMANDS = [
   "start",
   "status",
+  "setup",
   "sync",
   "mcp",
   "memory",
@@ -63,6 +64,7 @@ export const SUPPORTED_SHELLS: readonly SupportedShell[] = [
 export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   start: ["--host", "--port", "--no-sync", "--help"],
   status: ["--json", "--help"],
+  setup: ["--only", "--dry-run", "--remove", "--json", "--help"],
   sync: ["--json", "--help"],
   "mcp:list": ["--json", "--help"],
   "mcp:presets": ["--json", "--help"],
@@ -130,7 +132,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   "skills:delete": ["--help"],
   "skills:import": ["--overwrite", "--json", "--help"],
   "relay:list": ["--harness", "--limit", "--json", "--help"],
-  "relay:extract": ["--raw", "--compact", "--compaction-harness", "--model", "--effort", "--keep-turns", "--json", "--help"],
+  "relay:extract": ["--compaction-harness", "--model", "--effort", "--keep-turns", "--json", "--help"],
   "relay:config": ["get", "set", "--keep-turns", "--json", "--help"],
   "relay:harnesses": ["--json", "--help"],
   completion: ["--help"],

@@ -680,16 +680,10 @@ export function RelayView({
         "metarelay relay extract",
         selectedSession.harness,
         selectedSession.sessionId,
-        extractMode === "compact" ? "--compact" : "--raw",
-        extractMode === "compact" && selectedReadyHarness
-          ? `--compaction-harness ${selectedReadyHarness.id}`
-          : "",
-        extractMode === "compact" && selectedReadyHarness && compactionModel.trim()
-          ? `--model ${compactionModel.trim()}`
-          : "",
-        extractMode === "compact" && selectedReadyHarness && activeEffortLevels.length > 0
-          ? `--effort ${compactionEffort}`
-          : "",
+        // The CLI only extracts compacted context.
+        `--compaction-harness ${selectedReadyHarness?.id ?? "<harness>"}`,
+        selectedReadyHarness && compactionModel.trim() ? `--model ${compactionModel.trim()}` : "",
+        selectedReadyHarness && activeEffortLevels.length > 0 ? `--effort ${compactionEffort}` : "",
       ]
         .filter(Boolean)
         .join(" ")
