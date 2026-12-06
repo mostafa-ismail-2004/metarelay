@@ -1,12 +1,19 @@
 {
   "name": "metarelay",
   "version": "0.1.0",
-  "private": true,
   "description": "Local-first workspace and MCP proxy for shared agent tools, memory, skills, and cross-harness session relay.",
   "type": "module",
   "bin": {
     "metarelay": "./dist/cli/index.js"
   },
+  "files": [
+    "dist",
+    "!dist/**/__tests__",
+    "!dist/scripts",
+    "console/dist",
+    "skills/metarelay",
+    "config.yml"
+  ],
   "workspaces": [
     "console"
   ],
@@ -16,6 +23,8 @@
   "scripts": {
     "build": "tsc",
     "build:all": "tsc && npm --workspace console run build",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "prepack": "npm run clean && npm run build:all",
     "start": "node dist/mcp/server.js",
     "dev": "tsc && node dist/mcp/server.js",
     "dev:console": "npm --workspace console run dev",
