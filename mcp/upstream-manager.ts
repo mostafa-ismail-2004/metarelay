@@ -13,6 +13,7 @@ import type { MetaRelayConfig } from "./config.js";
 import { MetaRelayOAuthProvider, oauthRedirectUrl } from "./oauth.js";
 import { TOKEN_PLACEHOLDER, type McpRegistry, type RemoteServerConfig, type ServerConfig } from "./registry.js";
 import type { SecretStore } from "./secrets.js";
+import { METARELAY_VERSION } from "./version.js";
 
 export type UpstreamStatus = "connected" | "connecting" | "needs_auth" | "error" | "disabled";
 
@@ -172,7 +173,7 @@ export async function probeRemoteServer(
   } = {},
 ): Promise<RemoteProbeResult> {
   const timeoutMs = options.timeoutMs ?? Math.min(cfg.timeoutMs, 20_000);
-  const client = new Client({ name: "metarelay-probe", version: "0.1.0" }, { capabilities: {} });
+  const client = new Client({ name: "metarelay-probe", version: METARELAY_VERSION }, { capabilities: {} });
   let transport: StreamableHTTPClientTransport | SSEClientTransport | undefined;
   try {
     transport = await buildRemoteTransport(cfg, options.resolve, options.authProvider);
@@ -356,7 +357,7 @@ export class UpstreamManager extends EventEmitter {
     entry.error = undefined;
 
     const client = new Client(
-      { name: "metarelay-proxy", version: "0.1.0" },
+      { name: "metarelay-proxy", version: METARELAY_VERSION },
       { capabilities: {} },
     );
 
@@ -466,7 +467,7 @@ export class UpstreamManager extends EventEmitter {
     entry.oauthProvider = oauthProvider;
 
     const client = new Client(
-      { name: "metarelay-proxy", version: "0.1.0" },
+      { name: "metarelay-proxy", version: METARELAY_VERSION },
       { capabilities: {} },
     );
     entry.client = client;

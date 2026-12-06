@@ -21,6 +21,7 @@ import {
   type UpstreamManager,
   type UpstreamSnapshot,
 } from "./upstream-manager.js";
+import { METARELAY_VERSION } from "./version.js";
 
 export type { UnifiedHarnessStatus };
 
@@ -115,7 +116,7 @@ export function mountManagementApi(
       ok: true,
       service: "metarelay",
       instanceId,
-      version: "0.1.0",
+      version: METARELAY_VERSION,
       mcpEndpoint: `${config.baseUrl}/mcp`,
       configFile: config.repoConfigFile,
       serversFile: config.serversFile,

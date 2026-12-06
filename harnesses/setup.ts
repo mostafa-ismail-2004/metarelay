@@ -52,6 +52,8 @@ export interface SetupReport {
   mcpUrl: string;
   skill: SetupItem;
   harnesses: HarnessSetupReport[];
+  /** The background service that keeps the daemon running; absent with --no-service. */
+  service?: SetupItem;
 }
 
 export interface SetupOptions {
@@ -267,6 +269,7 @@ export async function runSetup(options: SetupOptions): Promise<SetupReport> {
 export function setupHasErrors(report: SetupReport): boolean {
   return (
     report.skill.action === "error" ||
+    report.service?.action === "error" ||
     report.harnesses.some((h) => h.mcp.action === "error" || h.instructions.action === "error")
   );
 }

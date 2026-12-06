@@ -4,7 +4,7 @@
   "description": "Local-first workspace and MCP proxy for shared agent tools, memory, skills, and cross-harness session relay.",
   "type": "module",
   "bin": {
-    "metarelay": "./dist/cli/index.js"
+    "metarelay": "dist/cli/index.js"
   },
   "files": [
     "dist",

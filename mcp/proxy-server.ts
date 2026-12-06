@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/server";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { UpstreamManager } from "./upstream-manager.js";
+import { METARELAY_VERSION } from "./version.js";
 
 export interface BuiltInToolProvider {
   listTools(): Promise<Tool[]> | Tool[];
@@ -119,7 +120,7 @@ export class MetaRelayProxyServer {
   private async createSessionServer(): Promise<Server> {
     const instructions = await this.buildInstructions();
     const server = new Server(
-      { name: "metarelay", version: "0.1.0" },
+      { name: "metarelay", version: METARELAY_VERSION },
       {
         capabilities: {
           tools: { listChanged: true },

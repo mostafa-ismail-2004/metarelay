@@ -64,7 +64,7 @@ export const SUPPORTED_SHELLS: readonly SupportedShell[] = [
 export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   start: ["--host", "--port", "--no-sync", "--help"],
   status: ["--json", "--help"],
-  setup: ["--only", "--dry-run", "--remove", "--json", "--help"],
+  setup: ["--only", "--dry-run", "--remove", "--no-service", "--json", "--help"],
   sync: ["--json", "--help"],
   "mcp:list": ["--json", "--help"],
   "mcp:presets": ["--json", "--help"],

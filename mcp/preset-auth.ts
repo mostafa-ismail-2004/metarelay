@@ -13,6 +13,7 @@ import type {
 } from "./presets.js";
 import type { AuthConfig, RemoteServerConfig, UpsertServerInput } from "./registry.js";
 import { isAuthError, probeRemoteServer, withTimeout } from "./upstream-manager.js";
+import { METARELAY_VERSION } from "./version.js";
 
 /** What the console needs to render a preset's connect action. Never contains secrets. */
 export type PresetConnectInfo =
@@ -219,7 +220,7 @@ export const oauthPresetStrategy: PresetAuthStrategy<OAuthPresetAuth> = {
       preset.transport === "sse"
         ? new SSEClientTransport(url, { authProvider: provider })
         : new StreamableHTTPClientTransport(url, { authProvider: provider });
-    const client = new Client({ name: "metarelay-preset-check", version: "0.1.0" }, { capabilities: {} });
+    const client = new Client({ name: "metarelay-preset-check", version: METARELAY_VERSION }, { capabilities: {} });
     try {
       await withTimeout(client.connect(transport), ctx.timeoutMs, "connect");
       steps.push({

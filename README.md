@@ -41,7 +41,7 @@ npm run start
 
 Defaults live in [`config.yml`](./config.yml). Override per-user without touching tracked files by creating `~/.metarelay/config.yml` or setting `METARELAY_PORT`, `METARELAY_HOST`, or `METARELAY_HOME`. The daemon serves the console on its own port; `console.port` / `METARELAY_CONSOLE_PORT` only move the Vite dev server (`npm run dev:console`).
 
-Run `metarelay setup` once to connect your harnesses: it adds the `metarelay` MCP entry, writes the MetaRelay snippet into each harness's global instructions, and installs the `metarelay` skill (`--dry-run` to preview, `--remove` to undo). When `harnesses.autoSyncOnStart` is enabled, starting MetaRelay keeps those MCP entries pointed at the active port.
+Run `metarelay setup` once to connect your harnesses: it adds the `metarelay` MCP entry, writes the MetaRelay snippet into each harness's global instructions, installs the `metarelay` skill, and registers a background service that starts the daemon when you log in and restarts it if it crashes (a systemd user unit on Linux, a LaunchAgent on macOS; not yet on Windows). Daemon output goes to `~/.metarelay/logs/daemon.log`. After upgrading (`npm i -g metarelay@latest`), run `metarelay setup` again: it restarts the service when the running daemon is an older version. Use `--dry-run` to preview, `--no-service` to run `metarelay start` yourself instead, and `--remove` to undo all of it. When `harnesses.autoSyncOnStart` is enabled, starting MetaRelay keeps those MCP entries pointed at the active port.
 
 ## Feature Documentation
 

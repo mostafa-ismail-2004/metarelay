@@ -52,21 +52,28 @@ const HELP_TREE: Record<string, HelpEntry> = {
   },
 
   setup: {
-    usage: "metarelay setup [--only <harness,...>] [--dry-run] [--remove] [--json]",
+    usage: "metarelay setup [--only <harness,...>] [--dry-run] [--remove] [--no-service] [--json]",
     summary:
-      "Connect every detected harness to MetaRelay: add the metarelay MCP entry, write the MetaRelay snippet into its global instruction file, and install the metarelay skill. Safe to re-run; --remove undoes all three.",
+      "Connect every detected harness to MetaRelay: add the metarelay MCP entry, write the MetaRelay snippet into its global instruction file, and install the metarelay skill. Then register a background service that starts the daemon when you log in and restarts it if it crashes. Safe to re-run; --remove undoes all of it.",
     details: [
       "Options:",
       "  --only <ids>    Limit to some harnesses (comma-separated or repeated), e.g. --only codex,claude",
       "  --dry-run       Show what would change without writing anything",
-      "  --remove        Take the MCP entry, snippet, and skill back out",
+      "  --remove        Take the MCP entry, snippet, skill, and background service back out",
+      "  --no-service    Leave the background service alone (run `metarelay start` yourself)",
       "  --json          Output machine-readable JSON",
       "",
       "The snippet sits between <!-- metarelay --> markers, so re-running replaces it in place and",
       "the rest of each file is left untouched. Cursor gets its own ~/.cursor/rules/metarelay.mdc,",
       "Hermes gets the block in ~/.hermes/SOUL.md, and VS Code (no global file) only gets the MCP entry.",
+      "",
+      "The background service is a systemd user unit on Linux (~/.config/systemd/user/metarelay.service)",
+      "and a LaunchAgent on macOS (~/Library/LaunchAgents/com.metarelay.daemon.plist); it is not",
+      "available on Windows yet. It keeps the PATH you ran setup with, so the daemon finds your harness",
+      "CLIs; run setup again after changing PATH or Node version, or after upgrading MetaRelay (it",
+      "restarts the service when the running version is older). Logs: ~/.metarelay/logs/daemon.log.",
     ],
-    examples: ["metarelay setup --dry-run", "metarelay setup", "metarelay setup --only codex,claude", "metarelay setup --remove"],
+    examples: ["metarelay setup --dry-run", "metarelay setup", "metarelay setup --only codex,claude", "metarelay setup --no-service", "metarelay setup --remove"],
   },
 
   sync: {

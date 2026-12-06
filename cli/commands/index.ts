@@ -129,7 +129,7 @@ async function dispatchCli(argv: string[], io: CliIo): Promise<number> {
     case "sync":
       return runSyncCommand(rest, { config, fetchImpl, io });
     case "setup":
-      return runSetupCommand(rest, { config, homeDir: platformCtx.homeDir, io });
+      return runSetupCommand(rest, { config, homeDir: platformCtx.homeDir, platform: platformCtx.platform, io });
     case "mcp": {
       const baseUrl = await resolveVerifiedBaseUrl(config, fetchImpl);
       return runMcpCommand(rest, { config, baseUrl, fetchImpl, openBrowser, io });
