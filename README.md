@@ -6,6 +6,8 @@ You started a project with Claude Code. Then you switched to Codex because you c
 
 Congratulations. You now have three separate conversations, three MCP configurations, three sets of instructions, and three AI agents suffering from selective amnesia, plus a setup that looks like Einstein's office at 3 AM. Except Einstein discovered general relativity.
 
+![Einstein surrounded by books and papers at a cluttered desk](docs/media/einsteins-desk.jpg)
+
 Surely there's a better way.
 
 **Meet MetaRelay.**
