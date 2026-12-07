@@ -76,3 +76,12 @@ export function Icon({ name }: { name: IconName }) {
     />
   );
 }
+
+/** The MetaRelay logo glyph (three lanes merging into one relay), drawn in currentColor. */
+export function BrandMark() {
+  return (
+    <svg className="od-icon" aria-hidden="true" viewBox="0 0 24 24">
+      <path fill="currentColor" transform="scale(.75)" d="M4 6H12L20 14H22L20 10H24L28 16L24 22H20L22 18H20L12 26H4V22H10L14 18H4V14H14L10 10H4Z" />
+    </svg>
+  );
+}

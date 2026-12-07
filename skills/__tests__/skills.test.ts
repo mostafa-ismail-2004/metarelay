@@ -173,3 +173,60 @@ test("End-to-end MCP Progressive Disclosure: harness discovers skills in instruc
     await fs.rm(home, { recursive: true, force: true });
   }
 });
+
+test("A malformed SKILL.md does not break listing, search or loading", async () => {
+  const dir = await makeTempDir();
+  try {
+    const store = new SkillStore(dir);
+    await store.write({ name: "healthy", description: "Works fine.", body: "# Healthy\n" });
+    await fs.mkdir(path.join(dir, "broken"), { recursive: true });
+    await fs.writeFile(
+      path.join(dir, "broken", "SKILL.md"),
+      "---\nname: broken\ndescription: [unclosed\n---\n\n# Broken skill\nSteps here.\n",
+    );
+    await fs.mkdir(path.join(dir, "oversized"), { recursive: true });
+    await fs.writeFile(
+      path.join(dir, "oversized", "SKILL.md"),
+      `---\ndescription: ${"d".repeat(900)}\ntriggers: [${"x".repeat(120)}, go]\ntags: "not-a-list"\n---\nbody\n`,
+    );
+
+    const listed = await store.list();
+    assert.deepEqual(listed.map((s) => s.name), ["broken", "healthy", "oversized"]);
+    const broken = listed.find((s) => s.name === "broken")!;
+    assert.equal(broken.description, "Broken skill");
+    const oversized = listed.find((s) => s.name === "oversized")!;
+    assert.equal(oversized.description.length, 600);
+    assert.deepEqual(oversized.triggers, ["x".repeat(80), "go"]);
+    assert.deepEqual(oversized.tags, []);
+
+    assert.equal((await store.search("steps")).length, 1);
+    assert.match((await store.load("broken"))!.body, /Steps here/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Concurrent skill writes with the same expectedRevision: exactly one wins", async () => {
+  const dir = await makeTempDir();
+  try {
+    const store = new SkillStore(dir);
+    const created = await store.write({ name: "shared", description: "v0", body: "v0\n" });
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, (_, i) =>
+        store.write({
+          name: "shared",
+          description: `writer ${i}`,
+          body: `writer ${i}\n`,
+          expectedRevision: created.revision,
+        }),
+      ),
+    );
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal(
+      results.filter((r) => r.status === "rejected" && r.reason instanceof SkillConflictError).length,
+      5,
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

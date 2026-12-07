@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "./components/Icons";
+import { BrandMark, Icon } from "./components/Icons";
 import { MemoryView } from "./components/MemoryView";
 import { RelayView } from "./components/RelayView";
 import { SkillsView } from "./components/SkillsView";
@@ -600,7 +600,7 @@ export function App() {
       <aside className="sidebar">
         <div className="brand">
           <span className="brandmark">
-            <Icon name="relay" />
+            <BrandMark />
           </span>
           <div>
             MetaRelay

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { withFileLock } from "./file-lock.js";
 import {
   SHORT_TERM_PATH,
   USER_PROFILE_PATH,
@@ -105,12 +106,29 @@ async function atomicWrite(filePath: string, content: string): Promise<void> {
   await fsp.rename(tmp, filePath);
 }
 
+/** Lock file guarding every mutation of a memory directory (shared by the daemon and the CLI). */
+export const MEMORY_LOCK_FILE = ".metarelay.lock";
+
 export class MemoryStore {
   readonly memoryDir: string;
-  private shortTermQueue: Promise<unknown> = Promise.resolve();
 
   constructor(memoryDir: string) {
     this.memoryDir = path.resolve(memoryDir);
+  }
+
+  /** Serializes read-check-write sequences across concurrent requests and processes. */
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    return withFileLock(path.join(this.memoryDir, MEMORY_LOCK_FILE), fn);
+  }
+
+  /** Reads a file for a listing; one unreadable file is skipped rather than failing the whole call. */
+  private async readForListing(rel: string): Promise<MemoryDocument | null> {
+    try {
+      return await this.read(rel);
+    } catch (err) {
+      console.warn(`[metarelay] skipping unreadable memory file "${rel}": ${(err as Error).message}`);
+      return null;
+    }
   }
 
   private async walkMarkdownFiles(dir: string, root: string): Promise<string[]> {
@@ -163,7 +181,7 @@ export class MemoryStore {
       if (!filter?.includeShortTerm && rel === SHORT_TERM_PATH && filter?.type !== "short_term") {
         continue;
       }
-      const doc = await this.read(rel);
+      const doc = await this.readForListing(rel);
       if (!doc) continue;
       if (filter?.type && doc.type !== filter.type) continue;
       if (
@@ -192,8 +210,8 @@ export class MemoryStore {
    */
   async brief(): Promise<MemoryBrief> {
     const [profile, shortTerm, catalog] = await Promise.all([
-      this.read(USER_PROFILE_PATH),
-      this.read(SHORT_TERM_PATH),
+      this.readForListing(USER_PROFILE_PATH),
+      this.readForListing(SHORT_TERM_PATH),
       this.list({ includeShortTerm: false }),
     ]);
     return {
@@ -225,6 +243,15 @@ export class MemoryStore {
       throw new Error("Use memory_log or memory_clear_short_term to modify short-term.md");
     }
 
+    return this.locked(() => this.writeUnlocked(input, relativePath, absolutePath, now));
+  }
+
+  private async writeUnlocked(
+    input: WriteMemoryInput,
+    relativePath: string,
+    absolutePath: string,
+    now: Date,
+  ): Promise<MemoryDocument> {
     const existing = await this.read(relativePath);
     if (existing) {
       if (!input.expectedRevision || input.expectedRevision !== existing.revision) {
@@ -284,7 +311,7 @@ export class MemoryStore {
       throw new Error("Short-term highlight text cannot be empty");
     }
 
-    const task = this.shortTermQueue.then(async () => {
+    return this.locked(async () => {
       const now = new Date();
       const { absolutePath } = resolveSafeMemoryPath(this.memoryDir, SHORT_TERM_PATH);
       const existing = await this.read(SHORT_TERM_PATH);
@@ -313,9 +340,6 @@ export class MemoryStore {
       await atomicWrite(absolutePath, nextRaw);
       return (await this.read(SHORT_TERM_PATH))!;
     });
-
-    this.shortTermQueue = task.catch(() => {});
-    return task;
   }
 
   /**
@@ -326,7 +350,7 @@ export class MemoryStore {
     expectedRevision: string,
     options?: { archive?: boolean; clearedBy?: string },
   ): Promise<{ archivedPath?: string; document: MemoryDocument }> {
-    const task = this.shortTermQueue.then(async () => {
+    return this.locked(async () => {
       const existing = await this.read(SHORT_TERM_PATH);
       const now = new Date();
       if (!existing) {
@@ -361,25 +385,24 @@ export class MemoryStore {
       const document = (await this.read(SHORT_TERM_PATH))!;
       return { archivedPath, document };
     });
-
-    this.shortTermQueue = task.catch(() => {});
-    return task;
   }
 
   async delete(relPath: string, expectedRevision?: string): Promise<boolean> {
     const { relativePath, absolutePath } = resolveSafeMemoryPath(this.memoryDir, relPath);
-    const existing = await this.read(relativePath);
-    if (!existing) return false;
-    if (expectedRevision && existing.revision !== expectedRevision) {
-      throw new MemoryConflictError({
-        path: relativePath,
-        expectedRevision,
-        currentRevision: existing.revision,
-        currentContent: existing.raw,
-      });
-    }
-    await fsp.unlink(absolutePath);
-    return true;
+    return this.locked(async () => {
+      const existing = await this.read(relativePath);
+      if (!existing) return false;
+      if (expectedRevision && existing.revision !== expectedRevision) {
+        throw new MemoryConflictError({
+          path: relativePath,
+          expectedRevision,
+          currentRevision: existing.revision,
+          currentContent: existing.raw,
+        });
+      }
+      await fsp.unlink(absolutePath);
+      return true;
+    });
   }
 
   /**
@@ -399,7 +422,7 @@ export class MemoryStore {
     const results: MemorySearchMatch[] = [];
 
     for (const rel of relPaths) {
-      const doc = await this.read(rel);
+      const doc = await this.readForListing(rel);
       if (!doc) continue;
       if (options?.type && doc.type !== options.type) continue;
       if (

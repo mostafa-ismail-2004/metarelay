@@ -136,55 +136,63 @@ export function serializeMarkdown(frontmatter: MemoryFrontmatter, body: string):
   return `---\n${yamlBlock}\n---\n\n${normalizedBody}\n`;
 }
 
+/**
+ * Parses a YAML front-matter block, returning null for anything that is not a plain mapping
+ * (syntax errors included). Hand-edited files must never take the store down.
+ */
+export function parseFrontmatterYaml(text: string): Record<string, unknown> | null {
+  try {
+    const value = YAML.parse(text) as unknown;
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function cleanString(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, max) : undefined;
+}
+
+function cleanStringList(value: unknown, maxLength: number): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item) => typeof item === "string" || typeof item === "number")
+    .map((item) => String(item).trim().slice(0, maxLength))
+    .filter(Boolean);
+}
+
+/**
+ * Lenient parse: any missing, malformed or out-of-range front-matter field falls back to a
+ * value derived from the path or body instead of throwing.
+ */
 export function parseMarkdown(
   raw: string,
   fallbackPath: string,
 ): { frontmatter: MemoryFrontmatter; body: string } {
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (match) {
-    const parsedYaml = YAML.parse(match[1]) as Record<string, unknown> | null;
-    const body = (match[2] ?? "").replace(/^\r?\n+/, "");
-    const inferredType = inferTypeFromPath(fallbackPath);
-    const candidate = {
-      type: parsedYaml?.type ?? inferredType,
-      title:
-        typeof parsedYaml?.title === "string" && parsedYaml.title.trim()
-          ? parsedYaml.title.trim()
-          : path.basename(fallbackPath, ".md"),
-      summary:
-        typeof parsedYaml?.summary === "string" && parsedYaml.summary.trim()
-          ? parsedYaml.summary.trim()
-          : firstNonEmptyLine(body) || `Memory file ${fallbackPath}`,
-      tags: Array.isArray(parsedYaml?.tags)
-        ? parsedYaml.tags.map((t) => String(t).trim()).filter(Boolean)
-        : [],
-      updatedBy:
-        typeof parsedYaml?.updatedBy === "string" && parsedYaml.updatedBy.trim()
-          ? parsedYaml.updatedBy.trim()
-          : "unknown",
-      updatedAt:
-        typeof parsedYaml?.updatedAt === "string" && parsedYaml.updatedAt.trim()
-          ? parsedYaml.updatedAt.trim()
-          : new Date(0).toISOString(),
-    };
-    return {
-      frontmatter: memoryFrontmatterSchema.parse(candidate),
-      body,
-    };
-  }
-
+  const parsedYaml = match ? parseFrontmatterYaml(match[1]) : null;
+  const body = match ? (match[2] ?? "").replace(/^\r?\n+/, "") : raw;
   const inferredType = inferTypeFromPath(fallbackPath);
-  return {
-    frontmatter: memoryFrontmatterSchema.parse({
-      type: inferredType,
-      title: path.basename(fallbackPath, ".md"),
-      summary: firstNonEmptyLine(raw) || `Memory file ${fallbackPath}`,
-      tags: [],
-      updatedBy: "unknown",
-      updatedAt: new Date(0).toISOString(),
-    }),
-    body: raw,
+  const declaredType = parsedYaml?.type;
+
+  const candidate: MemoryFrontmatter = {
+    type:
+      typeof declaredType === "string" && (MEMORY_TYPES as readonly string[]).includes(declaredType)
+        ? (declaredType as MemoryType)
+        : inferredType,
+    title: cleanString(parsedYaml?.title, 160) ?? path.basename(fallbackPath, ".md").slice(0, 160),
+    summary:
+      cleanString(parsedYaml?.summary, 500) ??
+      (firstNonEmptyLine(body) || `Memory file ${fallbackPath}`).slice(0, 500),
+    tags: cleanStringList(parsedYaml?.tags, 40),
+    updatedBy: cleanString(parsedYaml?.updatedBy, 60) ?? "unknown",
+    updatedAt: cleanString(parsedYaml?.updatedAt, 100) ?? new Date(0).toISOString(),
   };
+  return { frontmatter: memoryFrontmatterSchema.parse(candidate), body };
 }
 
 function firstNonEmptyLine(text: string): string {

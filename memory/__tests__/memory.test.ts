@@ -233,3 +233,157 @@ test("End-to-end MCP round-trip: OpenClaw writes Friday review, Codex revises it
     await fs.rm(home, { recursive: true, force: true });
   }
 });
+
+test("Malformed front matter never breaks list, brief, search, read or overwrite", async () => {
+  const dir = await makeTempDir();
+  try {
+    const store = new MemoryStore(dir);
+    await store.write({ type: "note", title: "Healthy", summary: "A valid note." });
+    await fs.mkdir(path.join(dir, "notes"), { recursive: true });
+    await fs.writeFile(
+      path.join(dir, "notes", "broken-yaml.md"),
+      "---\ntitle: [unclosed\nsummary: : :\n---\n\n# Broken heading\nbody text\n",
+    );
+    await fs.writeFile(
+      path.join(dir, "notes", "bad-fields.md"),
+      `---\ntype: bogus\ntitle: ${"x".repeat(400)}\ntags: [${"t".repeat(80)}, ok, {nested: 1}]\nupdatedBy: 42\n---\nbody\n`,
+    );
+    await fs.writeFile(path.join(dir, "USER.md"), "---\n- just\n- a list\n---\nprofile body\n");
+
+    const listed = await store.list();
+    assert.deepEqual(
+      listed.map((m) => m.path),
+      ["USER.md", "notes/bad-fields.md", "notes/broken-yaml.md", "notes/healthy.md"],
+    );
+
+    const broken = await store.read("notes/broken-yaml.md");
+    assert.equal(broken?.title, "broken-yaml");
+    assert.equal(broken?.summary, "Broken heading");
+
+    const bad = await store.read("notes/bad-fields.md");
+    assert.equal(bad?.type, "note");
+    assert.equal(bad?.title.length, 160);
+    assert.deepEqual(bad?.tags, ["t".repeat(40), "ok"]);
+    assert.equal(bad?.updatedBy, "unknown");
+
+    const brief = await store.brief();
+    assert.equal(brief.profile?.type, "profile");
+    assert.equal(brief.catalog.length, 3);
+
+    assert.equal((await store.search("body")).length >= 2, true);
+
+    // A broken file can be repaired through the normal revision-guarded write.
+    const fixed = await store.write({
+      path: "notes/broken-yaml.md",
+      title: "Repaired",
+      summary: "Front matter rewritten.",
+      expectedRevision: broken!.revision,
+    });
+    assert.equal(fixed.title, "Repaired");
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Concurrent writes with the same expectedRevision: exactly one wins, the rest conflict", async () => {
+  const dir = await makeTempDir();
+  try {
+    const store = new MemoryStore(dir);
+    const created = await store.write({ type: "note", title: "Shared", summary: "v0" });
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, (_, i) =>
+        store.write({
+          path: created.path,
+          title: "Shared",
+          summary: `writer ${i}`,
+          expectedRevision: created.revision,
+        }),
+      ),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const conflicts = results.filter(
+      (r) => r.status === "rejected" && r.reason instanceof MemoryConflictError,
+    );
+    assert.equal(ok.length, 1);
+    assert.equal(conflicts.length, 7);
+
+    // Concurrent creates of the same new path: one creates, the rest conflict.
+    const creates = await Promise.allSettled(
+      Array.from({ length: 5 }, () => store.write({ type: "note", title: "Fresh", summary: "new" })),
+    );
+    assert.equal(creates.filter((r) => r.status === "fulfilled").length, 1);
+
+    // Concurrent guarded deletes: one deletes, nothing throws unexpectedly.
+    const current = (await store.read(created.path))!;
+    const deletes = await Promise.allSettled(
+      Array.from({ length: 4 }, () => store.delete(created.path, current.revision)),
+    );
+    assert.equal(deletes.filter((r) => r.status === "fulfilled" && r.value === true).length, 1);
+    await assert.rejects(fs.access(path.join(dir, ".metarelay.lock")));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Short-term logs from several processes at once are all kept", async () => {
+  const dir = await makeTempDir();
+  try {
+    const storeModule = path.resolve(import.meta.dirname, "..", "store.js");
+    const perProcess = 15;
+    const processes = 4;
+    const childScript = `
+      const { MemoryStore } = await import(${JSON.stringify(storeModule)});
+      const store = new MemoryStore(process.argv[1]);
+      const tag = process.argv[2];
+      await Promise.all(Array.from({ length: ${perProcess} }, (_, i) =>
+        store.logShortTerm({ text: tag + "-entry-" + i, harness: tag })));
+    `;
+    const { spawn } = await import("node:child_process");
+    const runChild = (tag: string) =>
+      new Promise<void>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          ["--input-type=module", "-e", childScript, dir, tag],
+          { stdio: ["ignore", "ignore", "pipe"] },
+        );
+        let stderr = "";
+        child.stderr.on("data", (d) => (stderr += d));
+        child.on("exit", (code) =>
+          code === 0 ? resolve() : reject(new Error(`child ${tag} exited ${code}: ${stderr}`)),
+        );
+      });
+
+    const store = new MemoryStore(dir);
+    await Promise.all([
+      ...Array.from({ length: processes }, (_, p) => runChild(`proc${p}`)),
+      ...Array.from({ length: perProcess }, (_, i) =>
+        store.logShortTerm({ text: `parent-entry-${i}`, harness: "parent" }),
+      ),
+    ]);
+
+    const doc = (await store.read(SHORT_TERM_PATH))!;
+    const entries = doc.body.split("\n").filter((line) => line.startsWith("- **["));
+    assert.equal(entries.length, perProcess * (processes + 1));
+    for (let p = 0; p < processes; p++) {
+      for (let i = 0; i < perProcess; i++) {
+        assert.ok(doc.body.includes(`proc${p}-entry-${i}`), `missing proc${p}-entry-${i}`);
+      }
+    }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("A lock left behind by a dead process is broken instead of blocking writes", async () => {
+  const dir = await makeTempDir();
+  try {
+    // PIDs above the kernel maximum can never be alive.
+    await fs.writeFile(path.join(dir, ".metarelay.lock"), "2147483646");
+    const store = new MemoryStore(dir);
+    const logged = await store.logShortTerm({ text: "after crash", harness: "test" });
+    assert.match(logged.body, /after crash/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

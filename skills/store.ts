@@ -3,6 +3,8 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
+import { withFileLock } from "../memory/file-lock.js";
+import { parseFrontmatterYaml } from "../memory/templates.js";
 
 export const SKILL_NAME_REGEX = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
@@ -88,45 +90,40 @@ export function serializeSkillMarkdown(frontmatter: SkillFrontmatter, body: stri
   return `---\n${yamlBlock}\n---\n\n${normalizedBody}\n`;
 }
 
+function cleanStringList(value: unknown, maxLength: number): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item) => typeof item === "string" || typeof item === "number")
+    .map((item) => String(item).trim().slice(0, maxLength))
+    .filter(Boolean);
+}
+
+/**
+ * Lenient parse: malformed YAML or out-of-range fields fall back to values derived from the
+ * folder name and body instead of throwing, so one hand-edited SKILL.md can't break listing.
+ */
 export function parseSkillMarkdown(
   raw: string,
   folderName: string,
 ): { frontmatter: SkillFrontmatter; body: string } {
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (match) {
-    const parsed = YAML.parse(match[1]) as Record<string, unknown> | null;
-    const body = (match[2] ?? "").replace(/^\r?\n+/, "");
-    const candidate = {
-      name:
-        typeof parsed?.name === "string" && SKILL_NAME_REGEX.test(parsed.name.trim())
-          ? parsed.name.trim()
-          : folderName,
-      description:
-        typeof parsed?.description === "string" && parsed.description.trim()
-          ? parsed.description.trim().slice(0, 600)
-          : firstLineSummary(body) || `Skill ${folderName}`,
-      triggers: Array.isArray(parsed?.triggers)
-        ? parsed.triggers.map((t) => String(t).trim()).filter(Boolean)
-        : [],
-      tags: Array.isArray(parsed?.tags)
-        ? parsed.tags.map((t) => String(t).trim()).filter(Boolean)
-        : [],
-    };
-    return {
-      frontmatter: skillFrontmatterSchema.parse(candidate),
-      body,
-    };
-  }
+  const parsed = match ? parseFrontmatterYaml(match[1]) : null;
+  const body = match ? (match[2] ?? "").replace(/^\r?\n+/, "") : raw;
+  const description =
+    typeof parsed?.description === "string" && parsed.description.trim()
+      ? parsed.description.trim()
+      : firstLineSummary(body) || `Skill ${folderName}`;
 
-  return {
-    frontmatter: skillFrontmatterSchema.parse({
-      name: folderName,
-      description: firstLineSummary(raw) || `Skill ${folderName}`,
-      triggers: [],
-      tags: [],
-    }),
-    body: raw,
+  const candidate: SkillFrontmatter = {
+    name:
+      typeof parsed?.name === "string" && SKILL_NAME_REGEX.test(parsed.name.trim())
+        ? parsed.name.trim()
+        : folderName,
+    description: description.slice(0, 600),
+    triggers: cleanStringList(parsed?.triggers, 80),
+    tags: cleanStringList(parsed?.tags, 40),
   };
+  return { frontmatter: skillFrontmatterSchema.parse(candidate), body };
 }
 
 function firstLineSummary(text: string): string {
@@ -198,11 +195,19 @@ async function listCompanionFiles(skillRoot: string): Promise<string[]> {
   return out.sort();
 }
 
+/** Lock file guarding every mutation of the skills directory (shared by the daemon and the CLI). */
+export const SKILLS_LOCK_FILE = ".metarelay.lock";
+
 export class SkillStore {
   readonly skillsDir: string;
 
   constructor(skillsDir: string) {
     this.skillsDir = path.resolve(skillsDir);
+  }
+
+  /** Serializes read-check-write sequences across concurrent requests and processes. */
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    return withFileLock(path.join(this.skillsDir, SKILLS_LOCK_FILE), fn);
   }
 
   /**
@@ -221,7 +226,13 @@ export class SkillStore {
     for (const entry of entries) {
       if (entry.name.startsWith(".") || !SKILL_NAME_REGEX.test(entry.name)) continue;
       if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-      const doc = await this.load(entry.name);
+      let doc: SkillDocument | null;
+      try {
+        doc = await this.load(entry.name);
+      } catch (err) {
+        console.warn(`[metarelay] skipping unreadable skill "${entry.name}": ${(err as Error).message}`);
+        continue;
+      }
       if (!doc) continue;
       if (
         filter?.tag &&
@@ -308,7 +319,7 @@ export class SkillStore {
     const matches: SkillSearchMatch[] = [];
 
     for (const meta of metas) {
-      const doc = await this.load(meta.name);
+      const doc = await this.load(meta.name).catch(() => null);
       if (!doc) continue;
 
       const nameLow = doc.name.toLowerCase();
@@ -342,6 +353,10 @@ export class SkillStore {
 
   async write(input: WriteSkillInput): Promise<SkillDocument> {
     const skillRoot = resolveSafeSkillDir(this.skillsDir, input.name);
+    return this.locked(() => this.writeUnlocked(input, skillRoot));
+  }
+
+  private async writeUnlocked(input: WriteSkillInput, skillRoot: string): Promise<SkillDocument> {
     const existing = await this.load(input.name);
     if (existing) {
       if (!input.expectedRevision || input.expectedRevision !== existing.revision) {
@@ -375,10 +390,12 @@ export class SkillStore {
 
   async delete(skillName: string): Promise<boolean> {
     const skillRoot = resolveSafeSkillDir(this.skillsDir, skillName);
-    const existing = await this.load(skillName);
-    if (!existing) return false;
-    await fsp.rm(skillRoot, { recursive: true, force: true });
-    return true;
+    return this.locked(async () => {
+      const existing = await this.load(skillName);
+      if (!existing) return false;
+      await fsp.rm(skillRoot, { recursive: true, force: true });
+      return true;
+    });
   }
 
   /**
@@ -415,7 +432,7 @@ export class SkillStore {
       standaloneFile = resolved;
       const raw = await fsp.readFile(resolved, "utf8");
       const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-      const fmParsed = fmMatch ? (YAML.parse(fmMatch[1]) as Record<string, unknown> | null) : null;
+      const fmParsed = fmMatch ? parseFrontmatterYaml(fmMatch[1]) : null;
       const fmName =
         typeof fmParsed?.name === "string" && fmParsed.name.trim() ? fmParsed.name.trim() : null;
       inferredName =
@@ -431,8 +448,20 @@ export class SkillStore {
       .replace(/^-+|-+$/g, "");
     const destDir = resolveSafeSkillDir(this.skillsDir, rawName);
 
+    return this.locked(() =>
+      this.copyIntoStore(rawName, destDir, skillDirToCopy, standaloneFile, options?.overwrite),
+    );
+  }
+
+  private async copyIntoStore(
+    rawName: string,
+    destDir: string,
+    skillDirToCopy: string | null,
+    standaloneFile: string | null,
+    overwrite: boolean | undefined,
+  ): Promise<SkillDocument> {
     const existing = await this.load(rawName);
-    if (existing && !options?.overwrite) {
+    if (existing && !overwrite) {
       throw new Error(`Skill "${rawName}" already exists. Pass --overwrite to replace it.`);
     }
 
@@ -473,29 +502,31 @@ export class SkillStore {
 
     await fsp.mkdir(this.skillsDir, { recursive: true });
 
-    for (const entry of entries) {
-      if (entry.name.startsWith(".") || !SKILL_NAME_REGEX.test(entry.name)) continue;
-      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-      if (allowed && !allowed.has(entry.name)) continue;
+    await this.locked(async () => {
+      for (const entry of entries) {
+        if (entry.name.startsWith(".") || !SKILL_NAME_REGEX.test(entry.name)) continue;
+        if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+        if (allowed && !allowed.has(entry.name)) continue;
 
-      const srcSkillDir = path.join(sourceDir, entry.name);
-      const srcSkillFile = path.join(srcSkillDir, "SKILL.md");
-      try {
-        await fsp.access(srcSkillFile);
-      } catch {
-        continue;
+        const srcSkillDir = path.join(sourceDir, entry.name);
+        const srcSkillFile = path.join(srcSkillDir, "SKILL.md");
+        try {
+          await fsp.access(srcSkillFile);
+        } catch {
+          continue;
+        }
+
+        const destSkillDir = resolveSafeSkillDir(this.skillsDir, entry.name);
+        const alreadyExists = (await this.load(entry.name)) !== null;
+        if (alreadyExists && !options?.overwrite) {
+          skipped.push(entry.name);
+          continue;
+        }
+
+        await fsp.cp(srcSkillDir, destSkillDir, { recursive: true, force: true });
+        imported.push(entry.name);
       }
-
-      const destSkillDir = resolveSafeSkillDir(this.skillsDir, entry.name);
-      const alreadyExists = (await this.load(entry.name)) !== null;
-      if (alreadyExists && !options?.overwrite) {
-        skipped.push(entry.name);
-        continue;
-      }
-
-      await fsp.cp(srcSkillDir, destSkillDir, { recursive: true, force: true });
-      imported.push(entry.name);
-    }
+    });
 
     return { imported: imported.sort(), skipped: skipped.sort() };
   }
