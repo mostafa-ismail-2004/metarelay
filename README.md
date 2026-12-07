@@ -16,6 +16,12 @@ Your agents can have an identity crisis. Your workspace shouldn't.
 
 > 🚧 **Disclaimer:** MetaRelay is currently in beta. Expect bugs, rough edges, and the occasional existential crisis. Issues and contributions are welcome. (A fancy way of saying "Please don't give me bad reviews.")
 
+## See it in action
+
+![MetaRelay console tour: MCP Proxy, shared memory, reusable skills, and light/dark themes](docs/media/console-tour.gif)
+
+*Captured from the real web console with synthetic demo data. Session content, memory, skills, connection counts, and authentication states are illustrative—not private workspace data or live integration checks.*
+
 ## Installation
 
 Requires Node.js 24 or later.
@@ -90,6 +96,8 @@ MetaRelay acts as a unified MCP proxy. Register your MCP servers once, and conne
 
 One configuration. Multiple agents. Fewer reasons to question your career choices.
 
+![MCP Proxy with catalog search and example connected servers](docs/media/mcp-proxy.png)
+
 ### 🔄 Session Relay — because agents have commitment issues
 
 Ever switched agents and had this conversation?
@@ -121,6 +129,15 @@ Stop working in one agent, transfer the context, and continue in another.
 
 You may still have to explain why your codebase has seventeen utility files, though. That's on you.
 
+![Session Relay demo: find a session, extract sample context, and switch between preview and Markdown](docs/media/session-relay.gif)
+
+<details>
+<summary>Session Relay overview</summary>
+
+![Session Relay with sample sessions, compaction preferences, and extracted context](docs/media/session-relay.png)
+
+</details>
+
 ### 🧠 Shared Memory — collective intelligence, individual stupidity
 
 AI agents are remarkably intelligent for creatures that keep forgetting your preferred package manager.
@@ -145,6 +162,8 @@ When one agent learns something useful, another agent can retrieve it.
 
 Hopefully, this means you'll only have to explain why you're using PostgreSQL instead of MongoDB once.
 
+![Shared memory with a short-term scratchpad and long-term architecture notes](docs/media/memory.png)
+
 ### 📚 Shared Skills
 
 Write a skill once. Make it available to multiple agents.
@@ -152,6 +171,8 @@ Write a skill once. Make it available to multiple agents.
 MetaRelay provides centralized skill storage and discovery through MCP, allowing connected agents to retrieve reusable instructions when needed.
 
 Skills are the only thing that keeps your prompt from looking like a job application, so stop maintaining six slightly different versions of the same instructions across six different configuration directories.
+
+![Shared skills catalog with reusable code-review instructions](docs/media/skills.png)
 
 ### 🖥️ Web Console
 
@@ -167,6 +188,13 @@ MetaRelay includes a local web console for managing:
 - Session extraction and handoffs.
 
 With light and dark modes, because apparently developers have very strong opinions about background colors.
+
+<details>
+<summary>Prefer light mode?</summary>
+
+![MetaRelay skills console in light mode](docs/media/skills-light.png)
+
+</details>
 
 ### ⌨️ Command-Line Interface
 
