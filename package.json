@@ -1,6 +1,6 @@
 {
   "name": "metarelay",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first workspace and MCP proxy for shared agent tools, memory, skills, and cross-harness session relay.",
   "type": "module",
   "bin": {
@@ -45,5 +45,25 @@
     "@types/node": "24.19.2",
     "typescript": "7.0.2"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mostafa-ismail-2004/metarelay.git"
+  },
+  "homepage": "https://github.com/mostafa-ismail-2004/metarelay#readme",
+  "bugs": {
+    "url": "https://github.com/mostafa-ismail-2004/metarelay/issues"
+  },
+  "author": "Mostafa Ismail (https://github.com/mostafa-ismail-2004)",
+  "keywords": [
+    "mcp",
+    "mcp-proxy",
+    "model-context-protocol",
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "cursor",
+    "memory",
+    "agent-skills"
+  ]
 }
