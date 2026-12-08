@@ -1,6 +1,6 @@
 {
   "name": "metarelay",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local-first workspace and MCP proxy for shared agent tools, memory, skills, and cross-harness session relay.",
   "type": "module",
   "bin": {
