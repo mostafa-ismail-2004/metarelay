@@ -241,3 +241,22 @@ test("Hermes gets the block in its seeded SOUL.md, and Cursor never overwrites a
     await fs.rm(home, { recursive: true, force: true });
   }
 });
+
+test("an empty JSON config file (VS Code's untouched mcp.json) is treated as empty, not an error", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "metarelay-setup-empty-"));
+  try {
+    const configPath = path.join(dir, "mcp.json");
+    await fs.writeFile(configPath, "");
+    const [result] = await syncAllRegisteredHarnesses(MCP_URL, {
+      homeDir: dir,
+      onlyIds: ["vscode"],
+      configPaths: { vscode: configPath },
+    });
+    assert.equal(result?.error, undefined);
+    assert.equal(result?.synced, true);
+    const written = JSON.parse(await fs.readFile(configPath, "utf8"));
+    assert.equal(written.servers.metarelay.url, MCP_URL);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

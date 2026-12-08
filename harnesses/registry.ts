@@ -60,7 +60,8 @@ export async function atomicWriteFile(filePath: string, content: string): Promis
 async function readJsonObject(filePath: string): Promise<Record<string, unknown> | null> {
   try {
     const raw = await fsp.readFile(filePath, "utf8");
-    const parsed = JSON.parse(raw);
+    // An empty config file (e.g. VS Code's untouched mcp.json) means "no settings yet".
+    const parsed = raw.trim() ? JSON.parse(raw) : {};
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;
@@ -293,7 +294,8 @@ async function syncJsonConfig(options: {
     const raw = fs.existsSync(options.configPath)
       ? await fsp.readFile(options.configPath, "utf8")
       : "{}";
-    const parsed = (JSON.parse(raw) ?? {}) as Record<string, unknown>;
+    // An empty config file (e.g. VS Code's untouched mcp.json) means "no settings yet".
+    const parsed = ((raw.trim() ? JSON.parse(raw) : {}) ?? {}) as Record<string, unknown>;
     const changed = options.apply(parsed);
     if (changed) {
       await atomicWriteFile(options.configPath, JSON.stringify(parsed, null, 2) + "\n");
